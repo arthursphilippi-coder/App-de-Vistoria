@@ -1,1 +1,114 @@
-# App-de-Vistoria
+# App de Vistoria (versão 0.2)
+
+App para o celular Android: **toca → abre a câmera → tira a foto → ela aparece na tela → você digita a descrição (ou não) → próxima foto.**
+No fim, **exporta** um arquivo ZIP com as fotos numeradas (001.jpg, 002.jpg…) e as descrições na mesma ordem.
+
+Uso pessoal, 1 pessoa. Tudo fica **só no seu celular** (nenhuma foto vai para a internet).
+
+---
+
+## 1. Como colocar no seu celular (uma vez só)
+
+O Android só abre a câmera de um app instalável se ele estiver num endereço seguro (https). Por isso você publica a pasta grátis e abre o link no celular. **Suas fotos não vão para lá** — só o programa fica online.
+
+### Opção A – Netlify Drop (mais fácil, sem programar)
+1. No computador, **extraia** este .zip (botão direito → Extrair tudo).
+2. Abra https://app.netlify.com/drop no navegador.
+3. **Arraste a pasta `vistoria-app`** (a que tem o arquivo `index.html`) para a página.
+4. Aparece um endereço (ex.: `https://nome-aleatorio.netlify.app`). **Crie uma conta grátis** quando pedir, para o endereço não expirar. Anote o endereço.
+
+### Opção B – GitHub Pages (grátis, mais passos)
+1. Crie conta em https://github.com → "New repository" (nome: `vistoria`) → "Add file → Upload files" → envie TODO o conteúdo da pasta.
+2. Settings → Pages → Branch: `main` / pasta `/ (root)` → Save.
+3. Espere 1–2 minutos; o endereço aparece nessa mesma tela.
+
+### Instalar no Android
+1. No celular, abra o **Chrome** e digite o endereço do passo anterior.
+2. Toque nos **3 pontinhos (⋮)** → **"Instalar app"** (ou "Adicionar à tela inicial").
+3. Pronto: aparece o ícone **Vistoria** na tela inicial. Depois da 1ª abertura, **funciona sem internet**.
+
+---
+
+## 2. Como usar no dia a dia
+1. Abra o app → **+ Nova vistoria** → nome (e endereço, se quiser) → **Criar**.
+2. **📷 Tirar foto** → a câmera abre → tire a foto.
+3. A foto aparece parada na tela. Digite a descrição **ou deixe em branco**. A descrição **grava sozinha** enquanto você digita (o botão Voltar do Android também não perde nada).
+4. **✔ Salvar e tirar próxima foto** (repete) ou **Salvar e terminar**.
+5. Na lista, toque numa foto para ver/editar a descrição; **▲ Subir / ▼ Descer** muda a posição.
+6. Terminou? **📦 Exportar → Baixar ZIP** (vai para a pasta *Downloads*) ou **Compartilhar** (e-mail, Drive, WhatsApp…).
+
+**Dica para o Excel:** se uma descrição começar com `=`, `+`, `-` ou `@`, o CSV coloca um apóstrofo (`'`) na frente, para o Excel não tratar como fórmula. O arquivo `.txt` não é alterado.
+
+**O ZIP contém:** `001.jpg, 002.jpg…` · `descricoes.txt` (texto) · `descricoes.csv` (abre no Excel). Tudo na ordem em que as fotos foram tiradas (do mais antigo para o mais recente), a não ser que você tenha reordenado.
+
+A etiqueta **"exportada"** só aparece se você realmente baixou ou compartilhou o ZIP **e não mexeu em mais nada depois** (foto nova, descrição, ordem ou foto apagada voltam a mostrar "não exportada"). Cancelar o Compartilhar não conta.
+
+⚠ **Exporte ao terminar cada vistoria.** Se você limpar os dados do Chrome ou desinstalar o app, as fotos guardadas nele são apagadas.
+
+### Como atualizar o app quando eu mandar uma versão nova
+Publique os arquivos novos no mesmo endereço (Netlify: arraste a pasta de novo no mesmo site; GitHub: envie os arquivos). No celular, **abra o app duas vezes**: na 1ª ele mostra a versão guardada e baixa a nova em segundo plano; na 2ª já aparece a nova. Não precisa reinstalar nem perde as fotos.
+
+## 3. Testar no computador (opcional)
+Dê **duplo clique em `abrir-no-computador.bat`** (Windows; precisa do Python instalado) ou `abrir-no-computador.command` (Mac/Linux). Abre o app no navegador do PC. Serve só para olhar/testar: para usar no celular, siga o item 1.
+
+## 4. Ajustes (premissas editáveis)
+Tela **⚙ Ajustes**. Valores iniciais são **sugestões** (marcados em amarelo), não regras de norma:
+| Ajuste | Sugerido | Para que serve |
+|---|---|---|
+| Tamanho máximo da foto | 1920 px | Foto menor = cabe mais fotos no celular e ZIP mais leve |
+| Qualidade | 85% | Mais alto = mais nítida e mais pesada |
+| Dígitos da numeração | 3 | 001, 002… (passa a 4 se tiver mais de 999 fotos) |
+| Incluir .txt / .csv | sim / sim | Quais arquivos de descrição entram no ZIP |
+
+Fontes/normas: este app **não usa fórmulas nem critérios técnicos de norma** (não classifica anomalias). Se no futuro incluirmos classificação (ex.: ABNT NBR 16747), as regras serão conferidas na norma e citadas no app.
+
+---
+
+## 5. O que foi testado e o que NÃO foi
+
+**Testado (automático, passou em 3 rodadas seguidas):**
+- **18 testes de código** (`npm test`): ZIP validado pelo `unzip` oficial e pelo Python; CRC32 contra valores conhecidos; ordem e numeração (inclusive após apagar fotos e com +999 fotos); fotos sem descrição geram aviso; CSV com aspas, ponto e vírgula e proteção contra fórmula; extensão de arquivos que não são JPEG; regra de "exportada"; mensagens de erro; classificação de espaço livre; redução de foto; ajustes inválidos.
+- **Teste no Chrome simulando celular** (`python3 tests/e2e/fluxo.py`, 20 verificações): fluxo completo com 3 fotos; descrição mantida ao usar o botão Voltar, ao parar de digitar e ao esconder o app; "exportada" correta (compartilhar cancelado, concluído, alteração depois, foto nova); CSV seguro; **migração do banco da versão 0.1** sem perder foto nem descrição; lista de vistorias sem carregar as fotos cheias; troca rápida de telas; pouco espaço, erro de gravação (cota cheia), foto que não é imagem válida e navegador sem armazenamento; **versão nova chegando sozinha** e **abrir sem internet**.
+
+**NÃO testado (você precisa conferir no seu celular):**
+- A **câmera real do Android** (no teste a foto foi escolhida de um arquivo). O app usa o botão padrão de câmera do Chrome, o caminho mais compatível, mas modelos variam.
+- **Instalação como app** (menu "Instalar app"), o **ícone** na tela inicial e o funcionamento **offline** no seu aparelho.
+- **Compartilhar** (WhatsApp/e-mail/Drive): no teste foi simulado. Se falhar, use "Baixar ZIP".
+- **Espaço livre real**: o aviso de pouco espaço depende de o Chrome informar a cota; no teste ela foi simulada.
+- Muitas fotos (200+) e celular com pouca memória.
+- Publicação em Netlify/GitHub (passos descritos, não executados por mim).
+- iPhone (não foi o pedido).
+
+## 6. Riscos conhecidos
+1. **Dados ficam no Chrome do celular.** Limpar dados do navegador/desinstalar apaga tudo → exporte sempre. (O app pede ao Android "armazenamento persistente", mas ele pode negar.)
+2. **Celular com pouca memória** pode recarregar o Chrome enquanto a câmera está aberta, e a foto daquele momento pode se perder. Quando a foto chega ao app, ela é salva na hora, antes da descrição.
+3. **Sem backup automático.** Não há nuvem nesta versão.
+4. **Fotos reduzidas a 1920 px** por padrão. Se precisar de resolução total, aumente em Ajustes (até 4000).
+5. **A foto não traz localização (GPS)**: o navegador remove esses dados.
+6. Se a foto não puder ser reduzida, o app guarda a original (uma vez só), mostra "sem prévia" e, na exportação, usa a extensão real do arquivo (ex.: `.png`) e avisa.
+7. **Exportar muitas fotos de uma vez usa memória do celular.** Em vistorias muito grandes (centenas de fotos), exporte em duas vistorias separadas.
+8. O aviso de espaço é uma estimativa do Chrome, não uma garantia.
+
+## 7. Vale gerar .exe ou publicar online?
+| Opção | Prós | Contras | Veredito |
+|---|---|---|---|
+| **App instalável (o que entregamos)** | Grátis, sem loja, offline, câmera nativa, atualiza trocando os arquivos | Precisa publicar o programa 1 vez (link público); dados no Chrome | ✅ **Melhor para 1 pessoa** |
+| **.exe (Windows)** | Roda no PC | **Não roda no celular**; não ajuda no campo | ❌ Só vale se quiser montar o laudo no PC com o ZIP |
+| **.apk (app Android)** | Mais "app de verdade" | Exige ferramentas pesadas, instalar de fonte desconhecida, mais difícil atualizar | ⏳ Só se o app instalável não atender |
+| **Online com login/nuvem** | Backup automático, vários aparelhos | Custo, privacidade das fotos dos clientes, mais complexo | ⏳ Etapa futura |
+
+## 8. Próximas etapas sugeridas
+1. **Você testar 1 vistoria real** e me contar o que atrapalhou.
+2. Exportar em **Word (.docx)** com foto + legenda numerada.
+3. Campos extras: local/ambiente, tipo de anomalia (ligado ao seu fluxo de laudo), GPS.
+4. Backup automático (Drive).
+
+## Organização do código (para quem for mexer)
+- `js/storage.js` – onde os dados ficam (trocável por outra fonte; fotos cheias em tabela separada)
+- `js/exporter.js` – regras de nome/ordem/textos (sem tela, testável)
+- `js/zip.js` – gera o ZIP · `js/images.js` – reduz fotos · `js/config.js` – premissas · `js/mensagens.js` – textos de erro e aviso de espaço
+- `js/app.js` – telas · `sw.js` – offline · `tests/` – testes
+
+## Histórico
+- **0.2** – Correções do code review: descrição grava sozinha; "exportada" só quando realmente exportou e sem alterações depois; lista de vistorias leve (fotos cheias em tabela separada, com migração automática da 0.1); CSV protegido contra fórmulas do Excel; atualização automática do app; proteção contra tela antiga por cima; aviso de pouco espaço e erros claros; fotos que não são JPEG; ícone adaptável do Android; testes ampliados.
+- **0.1** – Versão mínima.

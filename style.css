@@ -1,0 +1,36 @@
+:root { --azul:#0b5cab; --fundo:#f4f6f8; --texto:#1b1f23; --cinza:#5b6672; --borda:#d5dbe1; --perigo:#b3261e; --ok:#1e7a3c; --aviso:#8a5a00; }
+* { box-sizing: border-box; }
+html, body { margin:0; background:var(--fundo); color:var(--texto); font:17px/1.4 system-ui, sans-serif; }
+main { max-width:640px; margin:0 auto; padding:12px 14px 90px; }
+h1 { font-size:1.35rem; margin:8px 0 12px; }
+h2 { font-size:1.1rem; margin:16px 0 6px; }
+.topo { display:flex; align-items:center; gap:8px; margin-bottom:6px; }
+.topo h1 { flex:1; margin:0; }
+button, .botao { font:inherit; border:0; border-radius:12px; padding:14px 16px; background:var(--azul); color:#fff; font-weight:600; min-height:52px; width:100%; cursor:pointer; }
+button.sec { background:#fff; color:var(--azul); border:2px solid var(--azul); }
+button.perigo { background:#fff; color:var(--perigo); border:2px solid var(--perigo); }
+button.mini { width:auto; min-height:44px; padding:8px 14px; }
+button:disabled { opacity:.5; }
+.linha { display:flex; gap:10px; margin:10px 0; }
+.linha > * { flex:1; }
+input[type=text], input[type=number], textarea { width:100%; font:inherit; padding:12px; border:2px solid var(--borda); border-radius:10px; background:#fff; }
+textarea { min-height:130px; resize:vertical; }
+label { display:block; font-weight:600; margin:12px 0 4px; }
+.dica { color:var(--cinza); font-size:.9rem; margin:2px 0 0; }
+.cartao { background:#fff; border:1px solid var(--borda); border-radius:12px; padding:12px; margin:10px 0; }
+.cartao.clic { cursor:pointer; }
+.item { display:flex; gap:10px; align-items:flex-start; }
+.item img { width:84px; height:84px; object-fit:cover; border-radius:8px; background:#ddd; flex:none; }
+.item .txt { flex:1; min-width:0; }
+.num { font-weight:700; color:var(--azul); }
+.vazio { color:var(--cinza); font-style:italic; }
+.selo { display:inline-block; font-size:.8rem; padding:2px 8px; border-radius:99px; background:#fff3cd; color:var(--aviso); }
+.selo.ok { background:#dff3e4; color:var(--ok); }
+.foto-grande { width:100%; max-height:55vh; object-fit:contain; background:#000; border-radius:10px; }
+#toast { position:fixed; left:12px; right:12px; bottom:16px; background:#222; color:#fff; padding:12px 14px; border-radius:10px; z-index:10; max-width:616px; margin:0 auto; }
+#toast.erro { background:var(--perigo); }
+#toast.aviso { background:var(--aviso); }
+#aviso-topo { background:#fff3cd; color:var(--aviso); padding:10px 14px; font-size:.95rem; }
+.barra-fixa { position:sticky; bottom:0; background:var(--fundo); padding:8px 0; }
+.premissa { border-left:4px solid #f0b429; padding-left:10px; }
+.sem-previa { width:84px; height:84px; border-radius:8px; background:#e3e7ea; color:var(--cinza); font-size:.75rem; display:flex; align-items:center; justify-content:center; text-align:center; flex:none; }
