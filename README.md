@@ -1,4 +1,4 @@
-# App de Vistoria (versão 0.2)
+# App de Vistoria (versão 0.2.1)
 
 App para o celular Android: **toca → abre a câmera → tira a foto → ela aparece na tela → você digita a descrição (ou não) → próxima foto.**
 No fim, **exporta** um arquivo ZIP com as fotos numeradas (001.jpg, 002.jpg…) e as descrições na mesma ordem.
@@ -35,7 +35,11 @@ O Android só abre a câmera de um app instalável se ele estiver num endereço 
 3. A foto aparece parada na tela. Digite a descrição **ou deixe em branco**. A descrição **grava sozinha** enquanto você digita (o botão Voltar do Android também não perde nada).
 4. **✔ Salvar e tirar próxima foto** (repete) ou **Salvar e terminar**.
 5. Na lista, toque numa foto para ver/editar a descrição; **▲ Subir / ▼ Descer** muda a posição.
-6. Terminou? **📦 Exportar → Baixar ZIP** (vai para a pasta *Downloads*) ou **Compartilhar** (e-mail, Drive, WhatsApp…).
+6. Terminou? **📦 Exportar**:
+   - **⬇ Baixar ZIP**: vai para a pasta *Downloads* (funciona sempre).
+   - **↗ Compartilhar N arquivos**: manda as fotos numeradas e os textos **soltos** (não em ZIP) para Drive, e-mail etc. O Chrome do Android **não deixa compartilhar arquivo ZIP**, por isso é assim. Se o seu celular não oferecer, o botão some e o app explica: abra *Arquivos → Downloads*, toque no ZIP e escolha Compartilhar.
+   - Prefira Drive ou e-mail. **WhatsApp comprime as fotos e pode trocar a ordem.**
+7. **Exportar não apaga nada.** Depois de conferir o ZIP, **apague a vistoria** para liberar espaço no celular.
 
 **Dica para o Excel:** se uma descrição começar com `=`, `+`, `-` ou `@`, o CSV coloca um apóstrofo (`'`) na frente, para o Excel não tratar como fórmula. O arquivo `.txt` não é alterado.
 
@@ -67,13 +71,14 @@ Fontes/normas: este app **não usa fórmulas nem critérios técnicos de norma**
 ## 5. O que foi testado e o que NÃO foi
 
 **Testado (automático, passou em 3 rodadas seguidas):**
-- **18 testes de código** (`npm test`): ZIP validado pelo `unzip` oficial e pelo Python; CRC32 contra valores conhecidos; ordem e numeração (inclusive após apagar fotos e com +999 fotos); fotos sem descrição geram aviso; CSV com aspas, ponto e vírgula e proteção contra fórmula; extensão de arquivos que não são JPEG; regra de "exportada"; mensagens de erro; classificação de espaço livre; redução de foto; ajustes inválidos.
-- **Teste no Chrome simulando celular** (`python3 tests/e2e/fluxo.py`, 20 verificações): fluxo completo com 3 fotos; descrição mantida ao usar o botão Voltar, ao parar de digitar e ao esconder o app; "exportada" correta (compartilhar cancelado, concluído, alteração depois, foto nova); CSV seguro; **migração do banco da versão 0.1** sem perder foto nem descrição; lista de vistorias sem carregar as fotos cheias; troca rápida de telas; pouco espaço, erro de gravação (cota cheia), foto que não é imagem válida e navegador sem armazenamento; **versão nova chegando sozinha** e **abrir sem internet**.
+- **23 testes de código** (`npm test`): ZIP validado pelo `unzip` oficial e pelo Python; CRC32 contra valores conhecidos; ordem e numeração; avisos; CSV seguro; leitura do cabeçalho JPEG (tamanho e orientação, nos dois formatos de bytes, com arquivo estragado ou cortado); cálculo do tamanho final; regra de "exportada"; mensagens de erro; espaço livre; ajustes inválidos.
+- **Teste no Chrome simulando celular** (`python3 tests/e2e/fluxo.py`, 27 verificações): fluxo completo; descrição mantida ao voltar/parar de digitar/esconder o app; "exportada" correta; CSV seguro; migração do banco da 0.1; lista leve; troca rápida de telas; pouco espaço (avisa, **nunca bloqueia**), erro de gravação, foto inválida, navegador sem armazenamento; **foto de 48 MP (8000×6000) com orientação EXIF 6 e 8**: o navegador decodifica só 1440×1920 (antes 8000×6000, cerca de 190 MB), e a foto sai em pé e com as cores certas; **compartilhar no estilo do Chrome** (imagem e texto aceitos, ZIP recusado): sai fotos + textos na ordem, no instante do toque, e recusa do Android não marca como exportada; versão nova chegando sozinha; uso sem internet.
 
 **NÃO testado (você precisa conferir no seu celular):**
+- **Memória real do seu celular:** simulei a economia de memória (o navegador agora decodifica a foto já reduzida), mas não consigo medir o seu aparelho. Se ainda faltar memória, veja o item 9 dos riscos e me diga a mensagem exata.
+- O **Compartilhar** real do seu Android: pelo que pesquisei o Chrome só aceita certos tipos de arquivo e ZIP não está entre eles; não consegui conferir a lista completa do Chromium.
 - A **câmera real do Android** (no teste a foto foi escolhida de um arquivo). O app usa o botão padrão de câmera do Chrome, o caminho mais compatível, mas modelos variam.
 - **Instalação como app** (menu "Instalar app"), o **ícone** na tela inicial e o funcionamento **offline** no seu aparelho.
-- **Compartilhar** (WhatsApp/e-mail/Drive): no teste foi simulado. Se falhar, use "Baixar ZIP".
 - **Espaço livre real**: o aviso de pouco espaço depende de o Chrome informar a cota; no teste ela foi simulada.
 - Muitas fotos (200+) e celular com pouca memória.
 - Publicação em Netlify/GitHub (passos descritos, não executados por mim).
@@ -87,7 +92,8 @@ Fontes/normas: este app **não usa fórmulas nem critérios técnicos de norma**
 5. **A foto não traz localização (GPS)**: o navegador remove esses dados.
 6. Se a foto não puder ser reduzida, o app guarda a original (uma vez só), mostra "sem prévia" e, na exportação, usa a extensão real do arquivo (ex.: `.png`) e avisa.
 7. **Exportar muitas fotos de uma vez usa memória do celular.** Em vistorias muito grandes (centenas de fotos), exporte em duas vistorias separadas.
-8. O aviso de espaço é uma estimativa do Chrome, não uma garantia.
+8. O aviso de espaço é uma estimativa do Chrome, não uma garantia. O app **só avisa; nunca impede** de tirar foto. Em *Ajustes → Armazenamento* você vê quanto o app usa.
+9. **"Sem memória" pode ser do próprio celular, não do app.** O botão de câmera usa a câmera do Android, que **também salva a foto original (grande) na galeria**. Com o celular quase cheio, a câmera recusa. Confira *Configurações → Armazenamento*, apague o ZIP e as vistorias já exportadas, limpe a galeria e esvazie a lixeira da galeria.
 
 ## 7. Vale gerar .exe ou publicar online?
 | Opção | Prós | Contras | Veredito |
@@ -110,5 +116,6 @@ Fontes/normas: este app **não usa fórmulas nem critérios técnicos de norma**
 - `js/app.js` – telas · `sw.js` – offline · `tests/` – testes
 
 ## Histórico
+- **0.2.1** – Correções do primeiro teste em campo: falta de memória após ~10 fotos (a foto agora é decodificada já reduzida, e o app nunca mais bloqueia a câmera por estimativa de espaço; Ajustes mostra o armazenamento); Exportar: compartilhar fotos e textos soltos (o Chrome não compartilha ZIP), pronto antes do toque, com mensagens em português.
 - **0.2** – Correções do code review: descrição grava sozinha; "exportada" só quando realmente exportou e sem alterações depois; lista de vistorias leve (fotos cheias em tabela separada, com migração automática da 0.1); CSV protegido contra fórmulas do Excel; atualização automática do app; proteção contra tela antiga por cima; aviso de pouco espaço e erros claros; fotos que não são JPEG; ícone adaptável do Android; testes ampliados.
 - **0.1** – Versão mínima.

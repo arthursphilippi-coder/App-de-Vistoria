@@ -7,6 +7,10 @@ export function mensagemDeErro(e) {
   if (nome === 'QuotaExceededError') {
     return 'O celular está sem espaço para guardar. Exporte esta vistoria e apague as antigas.';
   }
+  if (nome === 'NotAllowedError') {
+    return 'O Android não permitiu isso agora. Tente de novo ou use "Baixar ZIP".';
+  }
+  if (nome === 'AbortError') return 'Cancelado.';
   if (e && e.message) return e.message;
   return 'Algo deu errado. Tente de novo.';
 }
@@ -17,4 +21,10 @@ export function classificarEspaco(livreBytes) {
   if (livreBytes < 2 * MB) return 'critico';
   if (livreBytes < 50 * MB) return 'baixo';
   return 'ok';
+}
+
+export function formatarMB(bytes) {
+  if (bytes == null || !Number.isFinite(bytes)) return '?';
+  const mb = bytes / MB;
+  return mb >= 1024 ? `${(mb / 1024).toFixed(1)} GB` : `${Math.round(mb)} MB`;
 }

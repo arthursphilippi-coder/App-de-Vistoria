@@ -77,6 +77,15 @@ export async function espacoLivre() {
   } catch { return null; }
 }
 
+/** Para diagnóstico na tela Ajustes. */
+export async function infoArmazenamento() {
+  try {
+    const est = navigator.storage && navigator.storage.estimate ? await navigator.storage.estimate() : {};
+    const persistente = navigator.storage && navigator.storage.persisted ? await navigator.storage.persisted() : null;
+    return { usado: est.usage ?? null, cota: est.quota ?? null, persistente };
+  } catch { return { usado: null, cota: null, persistente: null }; }
+}
+
 export async function listarVistorias() {
   const db = await abrir();
   const tx = db.transaction(['vistorias', 'fotos']);

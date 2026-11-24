@@ -51,8 +51,8 @@ with sync_playwright() as pw:
         pg.wait_for_selector('textarea')
 
     def baixar_zip(pg):
-        pg.get_by_text('📦 Exportar').click(); pg.wait_for_selector('text=Baixar ZIP')
-        with pg.expect_download() as dl: pg.get_by_text('Baixar ZIP').click()
+        pg.get_by_text('📦 Exportar').click(); pg.get_by_role('button', name='⬇ Baixar ZIP').wait_for()
+        with pg.expect_download() as dl: pg.get_by_role('button', name='⬇ Baixar ZIP').click()
         caminho = os.path.join(TMP, 'saida%d.zip' % len(os.listdir(TMP))); dl.value.save_as(caminho)
         z = zipfile.ZipFile(caminho); assert z.testzip() is None
         return z
@@ -102,13 +102,13 @@ with sync_playwright() as pw:
     pg = nova_pagina(); criar_vistoria(pg); tirar(pg, F[0]); pg.fill('textarea', 'a'); pg.get_by_text('Salvar e terminar').click()
     pg.wait_for_selector('text=Fotos (1)')
     pg.evaluate("() => { navigator.canShare = () => true; navigator.share = () => Promise.reject(Object.assign(new Error('x'), {name:'AbortError'})); }")
-    pg.get_by_text('📦 Exportar').click(); pg.get_by_text('↗ Compartilhar').click()
+    pg.get_by_text('📦 Exportar').click(); pg.get_by_role('button', name='↗ Compartilhar').first.click()
     pg.wait_for_selector('text=Compartilhamento cancelado')
     pg.go_back(); pg.wait_for_selector('text=Fotos (1)')
     assert 'ainda não exportadas' in pg.inner_text('main'), 'cancelar o compartilhamento NÃO pode contar como exportado'
     ok('compartilhamento cancelado continua "não exportada"')
     pg.evaluate("() => { navigator.share = () => Promise.resolve(); }")
-    pg.get_by_text('📦 Exportar').click(); pg.get_by_text('↗ Compartilhar').click(); pg.wait_for_selector('text=Compartilhado.')
+    pg.get_by_text('📦 Exportar').click(); pg.get_by_role('button', name='↗ Compartilhar').first.click(); pg.wait_for_selector('text=Compartilhado.')
     pg.go_back(); pg.wait_for_selector('text=Fotos (1)')
     assert 'ainda não exportadas' not in pg.inner_text('main')
     ok('compartilhamento concluído marca como exportada')
@@ -175,13 +175,13 @@ with sync_playwright() as pw:
     print('7. Erros e falta de espaço')
     pg = nova_pagina(init="window.__quota = null; const e = navigator.storage.estimate.bind(navigator.storage); navigator.storage.estimate = async () => window.__quota || e();")
     criar_vistoria(pg)
-    pg.evaluate("window.__quota = {quota: 1000000, usage: 0}")          # ~1 MB livre
-    with pg.expect_file_chooser() as fc: pg.get_by_role('button', name='📷 Tirar foto').click()
-    fc.value.set_files(F[0]); pg.wait_for_selector('text=quase sem espaço')
-    assert 'Fotos (0)' in pg.inner_text('main'); ok('espaço crítico: avisa e não tenta gravar')
+    pg.evaluate("window.__quota = {quota: 1000000, usage: 0}")          # estimativa: ~1 MB livre (pode estar errada!)
+    tirar(pg, F[0]); pg.wait_for_selector('text=Pouco espaço guardado')
+    pg.get_by_text('Salvar e terminar').click(); pg.wait_for_selector('text=Fotos (1)')
+    ok('estimativa de espaço crítica: avisa, mas NUNCA bloqueia a câmera (foto foi salva)')
     pg.evaluate("window.__quota = {quota: 20000000, usage: 0}")         # ~20 MB livre
     tirar(pg, F[0]); pg.wait_for_selector('text=Pouco espaço'); ok('pouco espaço: grava e avisa')
-    pg.get_by_text('Salvar e terminar').click(); pg.wait_for_selector('text=Fotos (1)')
+    pg.get_by_text('Salvar e terminar').click(); pg.wait_for_selector('text=Fotos (2)')
     pg.evaluate("window.__quota = null")
     pg.evaluate("() => { IDBObjectStore.prototype.add = function(){ throw new DOMException('cheio', 'QuotaExceededError'); }; }")
     with pg.expect_file_chooser() as fc: pg.get_by_role('button', name='📷 Tirar foto').click()
@@ -193,7 +193,7 @@ with sync_playwright() as pw:
     pg.wait_for_selector('text=Não consegui reduzir'); pg.get_by_text('Salvar e terminar').click(); pg.wait_for_selector('text=Fotos (1)')
     assert 'sem prévia' in pg.inner_text('main')
     pg.get_by_text('📦 Exportar').click(); pg.wait_for_selector('text=não estão em JPEG')
-    with pg.expect_download() as dl: pg.get_by_text('Baixar ZIP').click()
+    with pg.expect_download() as dl: pg.get_by_role('button', name='⬇ Baixar ZIP').click()
     caminho = os.path.join(TMP, 'q.zip'); dl.value.save_as(caminho)
     assert zipfile.ZipFile(caminho).namelist()[0] == '001.png'
     ok('foto não decodificável: guarda a original uma vez, mostra "sem prévia", exporta com a extensão certa e avisa')
@@ -201,6 +201,69 @@ with sync_playwright() as pw:
     pg = nova_pagina(init="Object.defineProperty(window, 'indexedDB', {get: () => undefined, configurable: true});", console=False)
     pg.goto(URL + 'index.html'); pg.wait_for_selector('#aviso-topo:not([hidden])')
     assert 'NÃO serão guardadas' in pg.inner_text('#aviso-topo'); ok('sem armazenamento no navegador: aviso no topo, sem travar')
+
+    # ===== 9. memória: foto grande decodificada já reduzida, com EXIF =====
+    print('9. Foto grande (48 MP) com orientação EXIF')
+    from PIL import Image as I
+    def foto_exif(nome, tam, orient):
+        im = I.new('RGB', tam, 'red'); d = I.new('RGB', (tam[0] // 2, tam[1]), 'blue'); im.paste(d, (tam[0] // 2, 0))   # esquerda vermelha, direita azul
+        ex = I.Exif(); ex[0x0112] = orient
+        p = os.path.join(TMP, nome); im.save(p, 'JPEG', quality=80, exif=ex); return p
+    grande6 = foto_exif('g6.jpg', (8000, 6000), 6)     # EXIF 6: gira 90° horário -> esquerda vira TOPO
+    grande8 = foto_exif('g8.jpg', (8000, 6000), 8)     # EXIF 8: gira 90° anti-horário -> esquerda vira BASE
+    pequena = foto_exif('p1.jpg', (600, 400), 1)
+    espiao = "window.__bmp = []; const o = window.createImageBitmap; window.createImageBitmap = async function(...a) { const r = await o.apply(this, a); window.__bmp.push([r.width, r.height]); return r; };"
+    pg = nova_pagina(init=espiao); criar_vistoria(pg)
+    tirar(pg, grande6); pg.get_by_text('Salvar e tirar próxima foto').click() if False else None
+    pg.get_by_text('Salvar e terminar').click(); pg.wait_for_selector('text=Fotos (1)')
+    tirar(pg, grande8); pg.get_by_text('Salvar e terminar').click(); pg.wait_for_selector('text=Fotos (2)')
+    tirar(pg, pequena); pg.get_by_text('Salvar e terminar').click(); pg.wait_for_selector('text=Fotos (3)')
+    z = baixar_zip(pg)
+    i6, i8, ip = [Image.open(io.BytesIO(z.read(n))).convert('RGB') for n in ('001.jpg', '002.jpg', '003.jpg')]
+    print('    tamanhos finais:', i6.size, i8.size, ip.size, '| decodificações pedidas ao navegador:', pg.evaluate('window.__bmp'))
+    assert i6.size == (1440, 1920) and i8.size == (1440, 1920), 'fotos de lado devem sair em pé, 1440x1920'
+    assert ip.size == (600, 400), 'foto pequena não pode ser ampliada'
+    assert i6.getpixel((720, 15))[0] > 180 and i6.getpixel((720, 1900))[2] > 180, 'EXIF 6: vermelho em cima, azul embaixo'
+    assert i8.getpixel((720, 15))[2] > 180 and i8.getpixel((720, 1900))[0] > 180, 'EXIF 8: azul em cima, vermelho embaixo'
+    ok('orientação EXIF respeitada (6 e 8) e foto pequena preservada')
+    grandes = [b for b in pg.evaluate('window.__bmp') if max(b) > 2600]
+    assert not grandes, 'o navegador decodificou a foto inteira: %s' % grandes
+    ok('nenhuma foto foi decodificada em tamanho cheio (máx. 1920x1920 na memória; era 8000x6000)')
+
+    # ===== 10. compartilhar no estilo do Chrome (imagem e texto sim; ZIP não) =====
+    print('10. Compartilhar fotos + textos')
+    chrome_like = """() => {
+      window.__share = null; window.__click = 0;
+      document.addEventListener('click', () => { window.__click = performance.now(); }, true);
+      navigator.canShare = (d) => !!d.files && d.files.length > 0 && d.files.every(f => /^(image|text)\\//.test(f.type));   // application/zip NÃO passa
+      navigator.share = (d) => { window.__share = {nomes: d.files.map(f => f.name), tipos: d.files.map(f => f.type), t: performance.now()}; return Promise.resolve(); };
+    }"""
+    pg = nova_pagina(); criar_vistoria(pg)
+    tirar(pg, F[0]); pg.fill('textarea', 'um'); pg.get_by_text('Salvar e tirar próxima foto').click() if False else None
+    pg.get_by_text('Salvar e terminar').click(); pg.wait_for_selector('text=Fotos (1)')
+    tirar(pg, F[1]); pg.fill('textarea', 'dois'); pg.get_by_text('Salvar e terminar').click(); pg.wait_for_selector('text=Fotos (2)')
+    pg.evaluate(chrome_like)
+    pg.get_by_text('📦 Exportar').click(); pg.get_by_role('button', name='⬇ Baixar ZIP').wait_for()
+    pg.get_by_text('↗ Compartilhar 4 arquivos').click(); pg.wait_for_selector('text=Compartilhado.')
+    c = pg.evaluate('window.__share'); print('    compartilhou:', c['nomes'], c['tipos'])
+    assert c['nomes'] == ['001.jpg', '002.jpg', 'descricoes.txt', 'descricoes.csv']
+    assert c['t'] - pg.evaluate('window.__click') < 100, 'o share precisa sair NA HORA do toque (senão o Android recusa)'
+    ok('fotos numeradas + textos compartilhados, sem ZIP, imediatamente após o toque')
+    pg.go_back(); pg.wait_for_selector('text=Fotos (2)')
+    assert 'ainda não exportadas' not in pg.inner_text('main'); ok('conta como exportada')
+
+    pg.evaluate("() => { navigator.canShare = (d) => d.files.every(f => f.type.startsWith('image/')); }")   # só imagens
+    pg.get_by_text('📦 Exportar').click(); pg.wait_for_selector('text=Compartilhar 2 arquivos'); ok('se o Android só aceita imagens, compartilha só as fotos')
+    pg.evaluate("() => { navigator.canShare = () => false; }")
+    pg.go_back(); pg.wait_for_selector('text=Fotos (2)'); pg.get_by_text('📦 Exportar').click(); pg.get_by_role('button', name='⬇ Baixar ZIP').wait_for()
+    assert pg.get_by_role('button', name='↗ Compartilhar').count() == 0 and 'app Arquivos' in pg.inner_text('main')
+    ok('sem suporte: esconde o botão e explica o caminho Arquivos → Downloads')
+
+    pg = nova_pagina(console=False); criar_vistoria(pg); tirar(pg, F[0]); pg.get_by_text('Salvar e terminar').click(); pg.wait_for_selector('text=Fotos (1)')
+    pg.evaluate("() => { navigator.canShare = () => true; navigator.share = () => Promise.reject(Object.assign(new Error('Must be handling a user gesture'), {name: 'NotAllowedError'})); }")
+    pg.get_by_text('📦 Exportar').click(); pg.get_by_role('button', name='↗ Compartilhar').first.click(); pg.wait_for_selector('text=O Android não permitiu')
+    pg.go_back(); pg.wait_for_selector('text=Fotos (1)')
+    assert 'ainda não exportadas' in pg.inner_text('main'); ok('recusa do Android: mensagem em português e NÃO marca como exportada')
 
     # ===== 8. (item 6) versão nova chega sem mexer no sw.js + offline =====
     print('8. Service worker: atualização e uso sem internet')

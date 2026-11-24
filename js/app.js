@@ -3,7 +3,7 @@ import { PADROES, LIMITES, normalizarAjustes } from './config.js';
 import { prepararFoto } from './images.js';
 import { montarPlano, formatarDataHora, estaExportada } from './exporter.js';
 import { criarZip } from './zip.js';
-import { mensagemDeErro, classificarEspaco } from './mensagens.js';
+import { mensagemDeErro, classificarEspaco, formatarMB } from './mensagens.js';
 
 const tela = document.getElementById('tela');
 const toastEl = document.getElementById('toast');
@@ -171,57 +171,79 @@ async function telaExportar(id) {
   if (!v) return ir('#/');
   const fotos = await db.listarFotos(id);
   if (vez !== rotaAtual) return;
-  limpar();
   let plano;
   try { plano = montarPlano(v, fotos, ajustes); } catch (e) { avisar(e.message, 'erro'); return ir(`#/v/${id}`); }
+
+  // Arquivos soltos, já prontos ANTES do toque: o Android só deixa compartilhar logo após o toque
+  // (cerca de 5 s). Montar tudo depois do toque faz o "Compartilhar" falhar.
+  const soltos = [];
+  for (const it of plano.itens) {
+    const foto = fotos[it.indiceOriginal];
+    const blob = await db.lerBlob(foto.id);
+    if (!blob) { avisar(`A imagem da foto ${it.numero} não foi encontrada no celular.`, 'erro', 8000); return ir(`#/v/${id}`); }
+    soltos.push(new File([blob], it.arquivo, { type: blob.type || 'image/jpeg', lastModified: foto.criadaEm }));
+  }
+  if (vez !== rotaAtual) return;
+  const textos = [];
+  if (ajustes.incluirTxt) textos.push(new File([plano.txt], 'descricoes.txt', { type: 'text/plain' }));
+  if (ajustes.incluirCsv) textos.push(new File([plano.csv], 'descricoes.csv', { type: 'text/csv' }));
+
+  // O Chrome só compartilha alguns tipos (imagem, texto, PDF…). ZIP NÃO está na lista.
+  // Testamos do mais completo para o mais simples e usamos o primeiro que o Android aceitar.
+  const podeCompartilhar = (arqs) => { try { return !!(navigator.canShare && arqs.length && navigator.canShare({ files: arqs })); } catch { return false; } };
+  const candidatos = [[...soltos, ...textos], [...soltos, ...textos.slice(0, 1)], soltos];
+  const conjunto = candidatos.find(podeCompartilhar) || null;
+
+  limpar();
   const status = h('p', { class: 'dica' }, '');
   tela.append(
     h('div', { class: 'topo' }, h('button', { class: 'sec mini', onclick: () => history.back() }, '←'), h('h1', {}, 'Exportar')),
     h('div', { class: 'cartao' },
       h('strong', {}, v.nome), h('div', {}, `${fotos.length} foto(s): ${plano.itens[0].arquivo} até ${plano.itens.at(-1).arquivo}`),
-      h('div', { class: 'dica' }, `Arquivo: ${plano.nomeZip}`),
+      h('div', { class: 'dica' }, `ZIP: ${plano.nomeZip}`),
       h('div', { class: 'dica' }, 'Conteúdo: fotos numeradas' + (ajustes.incluirTxt ? ' + descricoes.txt' : '') + (ajustes.incluirCsv ? ' + descricoes.csv' : '') + '.')),
   );
   for (const a of plano.avisos) tela.append(h('p', { class: 'selo' }, '⚠ ' + a));
-  const gerar = async () => {
-    status.textContent = 'Montando o arquivo… aguarde.';
+
+  const marcarExportada = async (msg) => {
+    await db.atualizarVistoria(id, { ultimaExportacao: Date.now() });
+    avisar(msg + ' Depois de conferir, apague esta vistoria para liberar espaço no celular.', '', 9000);
+  };
+  const montarZip = async () => {
+    status.textContent = 'Montando o ZIP… aguarde.';
     try {
       const enc = new TextEncoder();
       const entradas = [];
-      for (const it of plano.itens) {
-        const foto = fotos[it.indiceOriginal];
-        const blob = await db.lerBlob(foto.id);
-        if (!blob) throw new Error(`A imagem da foto ${it.numero} não foi encontrada no celular.`);
-        entradas.push({ nome: it.arquivo, dados: new Uint8Array(await blob.arrayBuffer()), data: new Date(foto.criadaEm) });
-      }
-      if (ajustes.incluirTxt) entradas.push({ nome: 'descricoes.txt', dados: enc.encode(plano.txt) });
-      if (ajustes.incluirCsv) entradas.push({ nome: 'descricoes.csv', dados: enc.encode(plano.csv) });
+      for (const f of soltos) entradas.push({ nome: f.name, dados: new Uint8Array(await f.arrayBuffer()), data: new Date(f.lastModified) });
+      for (const t of textos) entradas.push({ nome: t.name, dados: enc.encode(await t.text()) });
       return new File([criarZip(entradas)], plano.nomeZip, { type: 'application/zip' });
     } finally { status.textContent = ''; }
   };
-  const marcarExportada = () => db.atualizarVistoria(id, { ultimaExportacao: Date.now() });
+
   tela.append(
     h('div', { class: 'linha' }, h('button', { onclick: () => seguro(async () => {
-      const arq = await gerar();
+      const arq = await montarZip();
       const a = h('a', { href: urlDoBlob(arq), download: arq.name }); document.body.append(a); a.click(); a.remove();
-      await marcarExportada();   // só marca depois de entregar o download ao Android
-      avisar('Arquivo salvo na pasta Downloads do celular.');
+      await marcarExportada('Salvo na pasta Downloads.');   // só marca depois de entregar o download ao Android
     }) }, '⬇ Baixar ZIP')),
-    h('div', { class: 'linha' }, h('button', { class: 'sec', onclick: () => seguro(async () => {
-      const arq = await gerar();
-      if (!(navigator.canShare && navigator.canShare({ files: [arq] }))) {
-        avisar('Este navegador não consegue compartilhar arquivos. Use "Baixar ZIP".', 'aviso'); return;
-      }
-      try { await navigator.share({ files: [arq], title: arq.name }); }
-      catch (e) {
-        if (e.name === 'AbortError') { avisar('Compartilhamento cancelado. A vistoria continua como NÃO exportada.', 'aviso', 7000); return; }
-        throw e;
-      }
-      await marcarExportada();   // só marca se o compartilhamento foi concluído
-      avisar('Compartilhado.');
-    }) }, '↗ Compartilhar (e-mail, Drive…)')),
-    status,
   );
+  if (conjunto) {
+    tela.append(
+      h('div', { class: 'linha' }, h('button', { class: 'sec', onclick: () => seguro(async () => {
+        // share é a PRIMEIRA coisa feita no toque (tudo já está pronto)
+        try { await navigator.share({ files: conjunto, title: v.nome }); }
+        catch (e) {
+          if (e.name === 'AbortError') { avisar('Compartilhamento cancelado. A vistoria continua como NÃO exportada.', 'aviso', 7000); return; }
+          throw e;   // a mensagem amigável sai em seguro()
+        }
+        await marcarExportada('Compartilhado.');   // só marca se o compartilhamento foi concluído
+      }) }, `↗ Compartilhar ${conjunto.length} arquivos`)),
+      h('p', { class: 'dica' }, 'Envia as fotos numeradas e os textos soltos (sem ZIP). Prefira Drive ou e-mail: o WhatsApp comprime as fotos e pode trocar a ordem.'),
+    );
+  } else {
+    tela.append(h('p', { class: 'dica' }, 'Este celular não oferece "Compartilhar" para estes arquivos. Use "Baixar ZIP" e depois abra o app Arquivos → Downloads → toque no ZIP → Compartilhar.'));
+  }
+  tela.append(status);
 }
 
 function telaAjustes() {
@@ -232,6 +254,10 @@ function telaAjustes() {
     return h('div', { class: 'premissa' }, h('label', {}, rotulo), campos[chave],
       h('div', { class: 'dica' }, `Valor sugerido: ${PADROES[chave]} (aceita ${LIMITES[chave][0]}–${LIMITES[chave][1]}). ${dica}`));
   };
+  const armazenamento = h('p', { class: 'dica' }, 'Calculando…');
+  db.infoArmazenamento().then((i) => {
+    armazenamento.textContent = `Usado pelo app: ${formatarMB(i.usado)} de ${formatarMB(i.cota)} (estimativa do Chrome). Guarda após fechar o Chrome: ${i.persistente === null ? 'não informado' : (i.persistente ? 'sim' : 'não garantido')}. Exportar NÃO apaga: depois de conferir o ZIP, apague a vistoria para liberar espaço.`;
+  });
   const txt = h('input', { type: 'checkbox' }); txt.checked = ajustes.incluirTxt;
   const csv = h('input', { type: 'checkbox' }); csv.checked = ajustes.incluirCsv;
   tela.append(
@@ -251,8 +277,10 @@ function telaAjustes() {
         await db.salvarAjustes(r.ajustes); ajustes = r.ajustes;
         if (r.avisos.length) { avisar(r.avisos.join(' '), 'aviso', 9000); telaAjustes(); } else { avisar('Ajustes salvos.'); ir('#/'); }
       }) }, 'Salvar')),
+    h('h2', {}, 'Armazenamento'),
+    armazenamento,
     h('h2', {}, 'Sobre'),
-    h('p', { class: 'dica' }, 'Versão 0.2. Os dados ficam só neste celular. Exporte sempre ao terminar cada vistoria: limpar os dados do Chrome apaga tudo.'),
+    h('p', { class: 'dica' }, 'Versão 0.2.1. Os dados ficam só neste celular. Exporte sempre ao terminar cada vistoria: limpar os dados do Chrome apaga tudo.'),
   );
 }
 
@@ -267,14 +295,13 @@ camera.addEventListener('change', () => seguro(async () => {
   const arq = camera.files && camera.files[0];
   if (!arq || !vistoriaDaCamera) return;
   const idVistoria = vistoriaDaCamera;
-  const antes = classificarEspaco(await db.espacoLivre());
-  if (antes === 'critico') throw new Error('O celular está quase sem espaço. Exporte e apague vistorias antigas antes de tirar mais fotos.');
+  const antes = classificarEspaco(await db.espacoLivre());   // só para AVISAR; nunca impede de tirar foto
   avisar('Salvando foto…', '', 15000);
   const p = await prepararFoto(arq, ajustes);
   const foto = await db.adicionarFoto(idVistoria, { blob: p.blob, miniatura: p.miniatura });
   camera.value = '';
   if (p.aviso) avisar(p.aviso, 'aviso', 8000);
-  else if (antes === 'baixo') avisar('Pouco espaço no celular. Exporte e apague vistorias antigas em breve.', 'aviso', 8000);
+  else if (antes === 'baixo' || antes === 'critico') avisar('Pouco espaço guardado para o app. Exporte e apague vistorias já exportadas.', 'aviso', 9000);
   else toastEl.hidden = true;
   ir(`#/f/${foto.id}`);
 }));

@@ -166,3 +166,56 @@ test('Espaço livre: classifica em ok / baixo / crítico / desconhecido', () => 
   assert.equal(classificarEspaco(10 * MB), 'baixo');
   assert.equal(classificarEspaco(500 * MB), 'ok');
 });
+
+// ---------- correções do teste em campo (memória e compartilhar) ----------
+import { lerCabecalhoJpeg, tamanhoAlvo } from '../js/images.js';
+import { formatarMB } from '../js/mensagens.js';
+
+/** monta o começo de um JPEG de mentira: SOI + (EXIF opcional) + SOF0 com o tamanho dado */
+function jpegFalso({ largura, altura, orientacao, grande = false, miniaturaEnganosa = false }) {
+  const u16 = (n) => (grande ? [n >> 8, n & 255] : [n & 255, n >> 8]);
+  const u32 = (n) => (grande ? [n >>> 24, (n >> 16) & 255, (n >> 8) & 255, n & 255] : [n & 255, (n >> 8) & 255, (n >> 16) & 255, n >>> 24]);
+  let exif = [];
+  if (orientacao) {
+    const tiff = [...(grande ? [0x4d, 0x4d] : [0x49, 0x49]), ...u16(42), ...u32(8), ...u16(1), ...u16(0x0112), ...u16(3), ...u32(1), ...u16(orientacao), 0, 0, ...u32(0)];
+    // uma "miniatura" com um SOF falso dentro do EXIF: o leitor NÃO pode se confundir
+    const lixo = miniaturaEnganosa ? [0xff, 0xc0, 0, 17, 8, 0, 10, 0, 10, 3, 1, 0x22, 0, 2, 0x11, 1, 3, 0x11, 1] : [];
+    const corpo = [0x45, 0x78, 0x69, 0x66, 0, 0, ...tiff, ...lixo];
+    exif = [0xff, 0xe1, (corpo.length + 2) >> 8, (corpo.length + 2) & 255, ...corpo];
+  }
+  const sof = [0xff, 0xc0, 0, 17, 8, altura >> 8, altura & 255, largura >> 8, largura & 255, 3, 1, 0x22, 0, 2, 0x11, 1, 3, 0x11, 1];
+  return Uint8Array.from([0xff, 0xd8, ...exif, ...sof, 0xff, 0xda, 0, 0]);
+}
+
+test('Cabeçalho JPEG: lê tamanho e orientação (little e big endian)', () => {
+  assert.deepEqual(lerCabecalhoJpeg(jpegFalso({ largura: 4000, altura: 3000 })), { largura: 4000, altura: 3000, orientacao: 1 });
+  assert.deepEqual(lerCabecalhoJpeg(jpegFalso({ largura: 4000, altura: 3000, orientacao: 6 })), { largura: 4000, altura: 3000, orientacao: 6 });
+  assert.deepEqual(lerCabecalhoJpeg(jpegFalso({ largura: 8000, altura: 6000, orientacao: 8, grande: true })), { largura: 8000, altura: 6000, orientacao: 8 });
+});
+
+test('Cabeçalho JPEG: miniatura dentro do EXIF não engana o leitor', () => {
+  const r = lerCabecalhoJpeg(jpegFalso({ largura: 4000, altura: 3000, orientacao: 6, miniaturaEnganosa: true }));
+  assert.deepEqual(r, { largura: 4000, altura: 3000, orientacao: 6 });   // e não 10x10
+});
+
+test('Cabeçalho JPEG: lixo ou arquivo cortado devolve null (sem travar)', () => {
+  assert.equal(lerCabecalhoJpeg(null), null);
+  assert.equal(lerCabecalhoJpeg(new Uint8Array(0)), null);
+  assert.equal(lerCabecalhoJpeg(enc.encode('isto nao e jpeg')), null);
+  assert.equal(lerCabecalhoJpeg(Uint8Array.from([0xff, 0xd8, 0xff, 0xe1, 0, 1])), null);      // tamanho de bloco inválido
+  assert.equal(lerCabecalhoJpeg(Uint8Array.from([0xff, 0xd8, 0xff, 0xc0, 0, 17, 8, 0])), null); // cortado no meio
+});
+
+test('Tamanho alvo: foto de lado (EXIF 6/8) sai em pé, e não aumenta foto pequena', () => {
+  assert.deepEqual(tamanhoAlvo({ largura: 4000, altura: 3000, orientacao: 1 }, 1920), { largura: 1920, altura: 1440, reduziu: true });
+  assert.deepEqual(tamanhoAlvo({ largura: 4000, altura: 3000, orientacao: 6 }, 1920), { largura: 1440, altura: 1920, reduziu: true });
+  assert.deepEqual(tamanhoAlvo({ largura: 8000, altura: 6000, orientacao: 8 }, 1920), { largura: 1440, altura: 1920, reduziu: true });
+  assert.equal(tamanhoAlvo({ largura: 800, altura: 600, orientacao: 1 }, 1920).reduziu, false);
+});
+
+test('Mensagens: erro de compartilhar e tamanho em MB/GB', () => {
+  assert.match(mensagemDeErro({ name: 'NotAllowedError' }), /Android não permitiu/);
+  assert.equal(formatarMB(null), '?');
+  assert.equal(formatarMB(5 * 1024 * 1024), '5 MB');
+  assert.equal(formatarMB(3 * 1024 * 1024 * 1024), '3.0 GB');
+});
