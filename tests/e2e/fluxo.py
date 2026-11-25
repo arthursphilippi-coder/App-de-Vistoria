@@ -37,8 +37,13 @@ with sync_playwright() as pw:
         if console: pg.on('console', lambda m: erros.append('console: ' + m.text + ' @ ' + str(m.location.get('url'))) if m.type == 'error' else None)
         return pg
 
-    def criar_vistoria(pg, nome='Edifício Teste'):
+    def criar_vistoria(pg, nome='Edifício Teste', camera='android'):
         pg.goto(URL + 'index.html')
+        if camera != 'app':   # os testes antigos usam a câmera do Android (seletor de arquivo)
+            pg.goto(URL + 'index.html#/ajustes')
+            pg.select_option('main select', camera)
+            pg.get_by_role('button', name='Salvar', exact=True).click()
+            pg.get_by_text('+ Nova vistoria').wait_for()
         pg.get_by_text('+ Nova vistoria').click()
         pg.fill('main input >> nth=0', nome); pg.fill('main input >> nth=1', 'Rua A, 1')
         pg.get_by_role('button', name='Criar').click()
@@ -264,6 +269,77 @@ with sync_playwright() as pw:
     pg.get_by_text('📦 Exportar').click(); pg.get_by_role('button', name='↗ Compartilhar').first.click(); pg.wait_for_selector('text=O Android não permitiu')
     pg.go_back(); pg.wait_for_selector('text=Fotos (1)')
     assert 'ainda não exportadas' in pg.inner_text('main'); ok('recusa do Android: mensagem em português e NÃO marca como exportada')
+
+    # ===== 11. Câmera dentro do app (câmera falsa do Chrome) =====
+    print('11. Câmera dentro do app')
+    cam_nav = pw.chromium.launch(executable_path=chrome, args=['--no-sandbox', '--use-fake-device-for-media-stream', '--use-fake-ui-for-media-stream']) if chrome else pw.chromium.launch(args=['--no-sandbox', '--use-fake-device-for-media-stream', '--use-fake-ui-for-media-stream'])
+    espiao = """
+      window.__pedidos = []; window.__fluxos = [];
+      const orig = navigator.mediaDevices.getUserMedia.bind(navigator.mediaDevices);
+      navigator.mediaDevices.getUserMedia = async (c) => { window.__pedidos.push(JSON.stringify(c.video.facingMode)); const s = await orig(c); window.__fluxos.push(s); return s; };
+    """
+    ctx = cam_nav.new_context(viewport={'width': 390, 'height': 800}, is_mobile=True, permissions=['camera'])
+    ctx.add_init_script(espiao)
+    pg = ctx.new_page()
+    pg.on('pageerror', lambda e: erros.append('pageerror: ' + str(e)))
+    pg.on('console', lambda m: erros.append('console: ' + m.text) if m.type == 'error' else None)
+    criar_vistoria(pg, 'Câmera interna', camera='app')
+    pg.get_by_role('button', name='📷 Tirar foto').click()
+    pg.wait_for_selector('.cam-disparo:not([disabled])')
+    pedidos = pg.evaluate('window.__pedidos'); assert '{"exact":"environment"}' in pedidos[0], pedidos
+    ok('abre a câmera pedindo a lente traseira EXATA: %s' % pedidos)
+    for i in range(3):
+        pg.wait_for_selector('.cam-disparo:not([disabled])'); pg.click('.cam-disparo')
+        pg.wait_for_selector('.cam-revisao textarea'); pg.fill('.cam-revisao textarea', 'foto %d' % (i + 1)) if i != 1 else None
+        if i == 2: pg.get_by_role('button', name='Salvar e terminar').click()
+        else: pg.get_by_role('button', name='✔ Salvar e tirar próxima foto').click(); pg.wait_for_selector('.cam-revisao', state='hidden')
+    pg.wait_for_selector('text=Fotos (3)')
+    ok('3 fotos seguidas sem sair da câmera; a 2ª sem descrição')
+    n_pedidos = sum('exact' in p for p in pg.evaluate('window.__pedidos'))   # a câmera falsa não tem lente: 'exata' falha e a 'preferida' é usada
+    assert n_pedidos == 1, n_pedidos; ok('a câmera foi aberta UMA vez só para as 3 fotos (não reabre a cada foto)')
+    vivos = pg.evaluate("window.__fluxos.flatMap(s => s.getTracks()).filter(t => t.readyState === 'live').length")
+    assert vivos == 0, vivos; ok('ao sair da tela da câmera, a câmera é desligada')
+    txt = pg.inner_text('main'); assert 'foto 1' in txt and 'foto 3' in txt and txt.index('foto 1') < txt.index('foto 3'); ok('descrições salvas na ordem')
+    # foto tem tamanho/formato certos
+    z = None
+    pg.get_by_text('📦 Exportar').click(); pg.get_by_role('button', name='⬇ Baixar ZIP').wait_for()
+    with pg.expect_download() as dl: pg.get_by_role('button', name='⬇ Baixar ZIP').click()
+    caminho = os.path.join(TMP, 'cam.zip'); dl.value.save_as(caminho); z = zipfile.ZipFile(caminho)
+    nomes = sorted(n for n in z.namelist() if n.endswith('.jpg')); assert nomes == ['001.jpg', '002.jpg', '003.jpg'] or [n.split('/')[-1] for n in nomes] == ['001.jpg', '002.jpg', '003.jpg'], nomes
+    im = Image.open(io.BytesIO(z.read(nomes[0]))); assert im.format == 'JPEG' and max(im.size) <= 1920 and min(im.size) > 100, im.size
+    ok('ZIP com 3 fotos JPEG válidas (%dx%d)' % im.size)
+    # ligar de novo após esconder/voltar o app
+    pg.go_back(); pg.wait_for_selector('text=Fotos (3)')
+    pg.get_by_role('button', name='📷 Tirar foto').click(); pg.wait_for_selector('.cam-disparo:not([disabled])')
+    pg.evaluate("Object.defineProperty(document, 'hidden', {value: true, configurable: true}); document.dispatchEvent(new Event('visibilitychange'))")
+    pg.wait_for_function("window.__fluxos.flatMap(s => s.getTracks()).every(t => t.readyState === 'ended')")
+    pg.evaluate("Object.defineProperty(document, 'hidden', {value: false, configurable: true}); document.dispatchEvent(new Event('visibilitychange'))")
+    pg.wait_for_selector('.cam-disparo:not([disabled])'); ok('esconder o app desliga a câmera; voltar religa')
+    # botão Voltar do Android fecha a câmera
+    pg.go_back(); pg.wait_for_selector('text=Fotos (3)')
+    assert pg.evaluate("window.__fluxos.flatMap(s => s.getTracks()).every(t => t.readyState === 'ended')"); ok('botão Voltar desliga a câmera')
+    ctx.close()
+
+    # permissão negada -> mensagem + reserva (câmera do Android)
+    ctx = nav.new_context(viewport={'width': 390, 'height': 800}, is_mobile=True)
+    ctx.add_init_script("navigator.mediaDevices.getUserMedia = () => Promise.reject(Object.assign(new Error('x'), {name: 'NotAllowedError'}));")
+    pg = ctx.new_page(); pg.on('pageerror', lambda e: erros.append('pageerror: ' + str(e)))
+    criar_vistoria(pg, 'Sem permissão', camera='app')
+    pg.get_by_role('button', name='📷 Tirar foto').click(); pg.wait_for_selector('.cam-erro:not([hidden])')
+    assert 'bloqueada' in pg.inner_text('.cam-erro'); ok('permissão negada: mensagem clara em português')
+    with pg.expect_file_chooser() as fc: pg.get_by_role('button', name='Usar a câmera do Android').click()
+    fc.value.set_files(F[0]); pg.wait_for_selector('textarea'); ok('botão "Usar a câmera do Android" funciona como reserva')
+    ctx.close()
+
+    # "exata" recusada -> aceita preferida; só frontal -> recusa
+    ctx = nav.new_context(viewport={'width': 390, 'height': 800}, is_mobile=True)
+    ctx.add_init_script("""navigator.mediaDevices.getUserMedia = async (c) => { if (c.video.facingMode.exact) throw Object.assign(new Error('x'), {name:'OverconstrainedError'});
+      return { getTracks: () => [{ stop() {} }], getVideoTracks: () => [{ getSettings: () => ({ facingMode: 'user' }) }] }; };""")
+    pg = ctx.new_page(); pg.on('pageerror', lambda e: erros.append('pageerror: ' + str(e)))
+    criar_vistoria(pg, 'Só frontal', camera='app')
+    pg.get_by_role('button', name='📷 Tirar foto').click(); pg.wait_for_selector('.cam-erro:not([hidden])')
+    assert 'câmera da frente' in pg.inner_text('.cam-erro'); ok('aparelho que só entrega a frontal: não usa, avisa e oferece a câmera do Android')
+    ctx.close(); cam_nav.close()
 
     # ===== 8. (item 6) versão nova chega sem mexer no sw.js + offline =====
     print('8. Service worker: atualização e uso sem internet')

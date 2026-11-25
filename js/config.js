@@ -6,7 +6,10 @@ export const PADROES = {
   digitosNumeracao: 3,     // sugestão: 001, 002, ... (vira 4 dígitos se passar de 999 fotos)
   incluirTxt: true,        // arquivo descricoes.txt
   incluirCsv: true,        // planilha descricoes.csv (abre no Excel)
+  camera: 'app',           // 'app' = câmera dentro do app (sempre traseira); 'android' = câmera do Android
 };
+
+export const OPCOES_CAMERA = ['app', 'android'];
 
 export const LIMITES = {
   ladoMaximoPx: [640, 4000],
@@ -30,6 +33,10 @@ export function normalizarAjustes(entrada = {}) {
   }
   for (const chave of ['incluirTxt', 'incluirCsv']) {
     if (typeof entrada[chave] === 'boolean') saida[chave] = entrada[chave];
+  }
+  if (entrada.camera !== undefined) {
+    if (OPCOES_CAMERA.includes(entrada.camera)) saida.camera = entrada.camera;
+    else avisos.push(`"camera" inválida; usei o valor sugerido (${PADROES.camera}).`);
   }
   return { ajustes: saida, avisos };
 }

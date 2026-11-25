@@ -103,7 +103,8 @@ function paraBlob(canvas, qualidade) {
 }
 
 async function desenhar(img, lado, qualidade) {
-  const t = calcularTamanho(img.width, img.height, lado);
+  const larg = img.videoWidth || img.width, alt = img.videoHeight || img.height;   // vídeo ou imagem
+  const t = calcularTamanho(larg, alt, lado);
   const c = document.createElement('canvas');
   c.width = t.largura; c.height = t.altura;
   try {
@@ -126,4 +127,12 @@ export async function prepararFoto(arquivo, ajustes) {
   } finally {
     if (img && img.close) img.close();
   }
+}
+
+/** Foto tirada de um quadro do vídeo da câmera dentro do app. Mesmo retorno de prepararFoto. */
+export async function prepararDeVideo(video, ajustes) {
+  const blob = await desenhar(video, ajustes.ladoMaximoPx, ajustes.qualidadeJpeg / 100);
+  let miniatura = null;
+  try { miniatura = await desenhar(video, 240, 0.7); } catch { /* sem prévia, mas a foto está salva */ }
+  return { blob, miniatura };
 }

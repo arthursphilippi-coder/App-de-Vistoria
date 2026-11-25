@@ -1,4 +1,4 @@
-# App de Vistoria (versão 0.2.1)
+# App de Vistoria (versão 0.2.2)
 
 App para o celular Android: **toca → abre a câmera → tira a foto → ela aparece na tela → você digita a descrição (ou não) → próxima foto.**
 No fim, **exporta** um arquivo ZIP com as fotos numeradas (001.jpg, 002.jpg…) e as descrições na mesma ordem.
@@ -31,7 +31,7 @@ O Android só abre a câmera de um app instalável se ele estiver num endereço 
 
 ## 2. Como usar no dia a dia
 1. Abra o app → **+ Nova vistoria** → nome (e endereço, se quiser) → **Criar**.
-2. **📷 Tirar foto** → a câmera abre → tire a foto.
+2. **📷 Tirar foto** → a câmera abre dentro do app, **sempre a traseira** → toque no botão redondo. A foto congela, você descreve (ou não) e toca em **Salvar e tirar próxima foto**: a câmera continua aberta, sem reabrir.
 3. A foto aparece parada na tela. Digite a descrição **ou deixe em branco**. A descrição **grava sozinha** enquanto você digita (o botão Voltar do Android também não perde nada).
 4. **✔ Salvar e tirar próxima foto** (repete) ou **Salvar e terminar**.
 5. Na lista, toque numa foto para ver/editar a descrição; **▲ Subir / ▼ Descer** muda a posição.
@@ -77,7 +77,7 @@ Fontes/normas: este app **não usa fórmulas nem critérios técnicos de norma**
 **NÃO testado (você precisa conferir no seu celular):**
 - **Memória real do seu celular:** simulei a economia de memória (o navegador agora decodifica a foto já reduzida), mas não consigo medir o seu aparelho. Se ainda faltar memória, veja o item 9 dos riscos e me diga a mensagem exata.
 - O **Compartilhar** real do seu Android: pelo que pesquisei o Chrome só aceita certos tipos de arquivo e ZIP não está entre eles; não consegui conferir a lista completa do Chromium.
-- A **câmera real do Android** (no teste a foto foi escolhida de um arquivo). O app usa o botão padrão de câmera do Chrome, o caminho mais compatível, mas modelos variam.
+- A **câmera real do Android**. Os testes usaram a câmera falsa do Chrome: confirmam que o app PEDE a lente traseira, abre a câmera uma vez só, desliga ao sair e trata erros. **Não confirmam** qual lente cada modelo entrega nem a qualidade da imagem: isso só o seu celular mostra (veja o teste de campo abaixo).
 - **Instalação como app** (menu "Instalar app"), o **ícone** na tela inicial e o funcionamento **offline** no seu aparelho.
 - **Espaço livre real**: o aviso de pouco espaço depende de o Chrome informar a cota; no teste ela foi simulada.
 - Muitas fotos (200+) e celular com pouca memória.
@@ -94,6 +94,12 @@ Fontes/normas: este app **não usa fórmulas nem critérios técnicos de norma**
 7. **Exportar muitas fotos de uma vez usa memória do celular.** Em vistorias muito grandes (centenas de fotos), exporte em duas vistorias separadas.
 8. O aviso de espaço é uma estimativa do Chrome, não uma garantia. O app **só avisa; nunca impede** de tirar foto. Em *Ajustes → Armazenamento* você vê quanto o app usa.
 9. **"Sem memória" pode ser do próprio celular, não do app.** O botão de câmera usa a câmera do Android, que **também salva a foto original (grande) na galeria**. Com o celular quase cheio, a câmera recusa. Confira *Configurações → Armazenamento*, apague o ZIP e as vistorias já exportadas, limpe a galeria e esvazie a lixeira da galeria.
+
+### Câmera: dentro do app × câmera do Android
+- **Dentro do app (padrão):** abre sempre a lente traseira e fica aberta entre as fotos. A qualidade do quadro costuma ser um pouco menor que a do app de câmera do Android (sem HDR/processamento extra), mas boa para laudo (até 1920 px).
+- **Câmera do Android (Ajustes → Câmera):** mais qualidade, porém o Android decide a lente e pode abrir a frontal (era o problema da versão 0.2.1) e também guarda a foto grande na galeria.
+- Na primeira vez o Chrome pede permissão para a câmera: toque em **Permitir**. Se bloquear sem querer: cadeado ao lado do endereço → Permissões → Câmera.
+- Se a câmera dentro do app falhar, aparece o botão **Usar a câmera do Android**.
 
 ## 7. Vale gerar .exe ou publicar online?
 | Opção | Prós | Contras | Veredito |
@@ -112,10 +118,11 @@ Fontes/normas: este app **não usa fórmulas nem critérios técnicos de norma**
 ## Organização do código (para quem for mexer)
 - `js/storage.js` – onde os dados ficam (trocável por outra fonte; fotos cheias em tabela separada)
 - `js/exporter.js` – regras de nome/ordem/textos (sem tela, testável)
-- `js/zip.js` – gera o ZIP · `js/images.js` – reduz fotos · `js/config.js` – premissas · `js/mensagens.js` – textos de erro e aviso de espaço
+- `js/zip.js` – gera o ZIP · `js/images.js` – reduz fotos · `js/config.js` – premissas · `js/mensagens.js` – textos de erro e aviso de espaço · `js/camera.js` – abre a câmera traseira (sem tela, testável)
 - `js/app.js` – telas · `sw.js` – offline · `tests/` – testes
 
 ## Histórico
+- **0.2.2** – Câmera dentro do app, sempre traseira (a câmera do Android reabria na frontal), aberta uma vez para várias fotos, desligada ao sair/esconder o app; opção em Ajustes e reserva para a câmera do Android.
 - **0.2.1** – Correções do primeiro teste em campo: falta de memória após ~10 fotos (a foto agora é decodificada já reduzida, e o app nunca mais bloqueia a câmera por estimativa de espaço; Ajustes mostra o armazenamento); Exportar: compartilhar fotos e textos soltos (o Chrome não compartilha ZIP), pronto antes do toque, com mensagens em português.
 - **0.2** – Correções do code review: descrição grava sozinha; "exportada" só quando realmente exportou e sem alterações depois; lista de vistorias leve (fotos cheias em tabela separada, com migração automática da 0.1); CSV protegido contra fórmulas do Excel; atualização automática do app; proteção contra tela antiga por cima; aviso de pouco espaço e erros claros; fotos que não são JPEG; ícone adaptável do Android; testes ampliados.
 - **0.1** – Versão mínima.

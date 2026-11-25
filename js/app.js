@@ -1,9 +1,10 @@
 import * as db from './storage.js';
 import { PADROES, LIMITES, normalizarAjustes } from './config.js';
-import { prepararFoto } from './images.js';
+import { prepararFoto, prepararDeVideo } from './images.js';
+import { abrirTraseira, pararCamera, ladoDoVideo } from './camera.js';
 import { montarPlano, formatarDataHora, estaExportada } from './exporter.js';
 import { criarZip } from './zip.js';
-import { mensagemDeErro, classificarEspaco, formatarMB } from './mensagens.js';
+import { mensagemDeErro, mensagemCamera, classificarEspaco, formatarMB } from './mensagens.js';
 
 const tela = document.getElementById('tela');
 const toastEl = document.getElementById('toast');
@@ -101,7 +102,7 @@ async function telaVistoria(id) {
     h('div', { class: 'topo' }, h('button', { class: 'sec mini', onclick: () => ir('#/') }, '←'), h('h1', {}, v.nome || '(sem nome)')),
     h('div', { class: 'dica' }, v.endereco || ''),
     h('div', { class: 'linha' },
-      h('button', { onclick: () => abrirCamera(id) }, '📷 Tirar foto'),
+      h('button', { onclick: () => tirarFoto(id) }, '📷 Tirar foto'),
     ),
     h('div', { class: 'linha' },
       h('button', { class: 'sec', disabled: !fotos.length, onclick: () => ir(`#/exportar/${id}`) }, '📦 Exportar'),
@@ -153,7 +154,11 @@ async function telaFoto(fotoId) {
     h('label', {}, 'Descrição'), area,
     h('div', { class: 'dica' }, 'Grava sozinho enquanto você digita. Pode deixar em branco: a foto já está salva.'),
     h('div', { class: 'barra-fixa' },
-      h('button', { onclick: () => { abrirCamera(f.vistoriaId); /* abre já, no toque */ seguro(async () => { await salvar(); location.replace(`#/v/${f.vistoriaId}`); }); } }, '✔ Salvar e tirar próxima foto'),
+      h('button', { onclick: () => {
+        if (usaCameraDoApp()) { seguro(async () => { await salvar(); location.replace(`#/camera/${f.vistoriaId}`); }); return; }
+        abrirCamera(f.vistoriaId); /* abre já, no toque */
+        seguro(async () => { await salvar(); location.replace(`#/v/${f.vistoriaId}`); });
+      } }, '✔ Salvar e tirar próxima foto'),
       h('div', { class: 'linha' },
         h('button', { class: 'sec', onclick: () => seguro(async () => { await salvar(); ir(`#/v/${f.vistoriaId}`); }) }, 'Salvar e terminar'),
         h('button', { class: 'perigo', onclick: () => seguro(async () => {
@@ -258,6 +263,10 @@ function telaAjustes() {
   db.infoArmazenamento().then((i) => {
     armazenamento.textContent = `Usado pelo app: ${formatarMB(i.usado)} de ${formatarMB(i.cota)} (estimativa do Chrome). Guarda após fechar o Chrome: ${i.persistente === null ? 'não informado' : (i.persistente ? 'sim' : 'não garantido')}. Exportar NÃO apaga: depois de conferir o ZIP, apague a vistoria para liberar espaço.`;
   });
+  const selCamera = h('select', {},
+    h('option', { value: 'app' }, 'Câmera dentro do app (sempre a traseira)'),
+    h('option', { value: 'android' }, 'Câmera do Android (aplicativo de câmera do celular)'));
+  selCamera.value = ajustes.camera;
   const txt = h('input', { type: 'checkbox' }); txt.checked = ajustes.incluirTxt;
   const csv = h('input', { type: 'checkbox' }); csv.checked = ajustes.incluirCsv;
   tela.append(
@@ -266,12 +275,14 @@ function telaAjustes() {
     mk('ladoMaximoPx', 'Tamanho máximo da foto (pixels)', 'Maior = mais detalhe, mas ocupa mais espaço.'),
     mk('qualidadeJpeg', 'Qualidade da foto (%)', 'Mais alta = mais nítida e mais pesada.'),
     mk('digitosNumeracao', 'Dígitos na numeração', '3 gera 001, 002, 003…'),
+    h('div', { class: 'premissa' }, h('label', {}, 'Câmera'), selCamera,
+      h('div', { class: 'dica' }, 'Valor sugerido: câmera dentro do app. Ela abre sempre a lente traseira e fica aberta entre as fotos. A câmera do Android tem mais qualidade, mas pode abrir na frontal.')),
     h('label', {}, txt, ' Incluir arquivo de texto (descricoes.txt)'),
     h('label', {}, csv, ' Incluir planilha (descricoes.csv)'),
     h('div', { class: 'linha' },
       h('button', { class: 'sec', onclick: () => seguro(async () => { await db.salvarAjustes({}); ajustes = { ...PADROES }; avisar('Valores sugeridos restaurados.'); telaAjustes(); }) }, 'Restaurar sugeridos'),
       h('button', { onclick: () => seguro(async () => {
-        const entrada = { incluirTxt: txt.checked, incluirCsv: csv.checked };
+        const entrada = { incluirTxt: txt.checked, incluirCsv: csv.checked, camera: selCamera.value };
         for (const k of Object.keys(campos)) entrada[k] = campos[k].value;
         const r = normalizarAjustes(entrada);
         await db.salvarAjustes(r.ajustes); ajustes = r.ajustes;
@@ -280,11 +291,120 @@ function telaAjustes() {
     h('h2', {}, 'Armazenamento'),
     armazenamento,
     h('h2', {}, 'Sobre'),
-    h('p', { class: 'dica' }, 'Versão 0.2.1. Os dados ficam só neste celular. Exporte sempre ao terminar cada vistoria: limpar os dados do Chrome apaga tudo.'),
+    h('p', { class: 'dica' }, 'Versão 0.2.2. Os dados ficam só neste celular. Exporte sempre ao terminar cada vistoria: limpar os dados do Chrome apaga tudo.'),
   );
 }
 
-// ---------- câmera ----------
+// ---------- câmera dentro do app ----------
+let cam = null;            // { stream, video } enquanto a câmera está ligada
+let reabrirCam = null;     // função para religar a câmera ao voltar para o app
+function desligarCamera() { if (cam) { pararCamera(cam.stream); cam.video.srcObject = null; cam = null; } }
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden) desligarCamera();
+  else if (reabrirCam) reabrirCam();
+});
+
+function usaCameraDoApp() {
+  return ajustes.camera === 'app' && !!(navigator.mediaDevices && navigator.mediaDevices.getUserMedia);
+}
+function tirarFoto(vistoriaId) {
+  if (usaCameraDoApp()) ir(`#/camera/${vistoriaId}`); else abrirCamera(vistoriaId);
+}
+
+async function telaCamera(id) {
+  const vez = rotaAtual;
+  const v = await db.obterVistoria(id);
+  if (vez !== rotaAtual) return;
+  if (!v) { avisar('Vistoria não encontrada.', 'erro'); return ir('#/'); }
+  let total = (await db.listarFotos(id)).length;
+  if (vez !== rotaAtual) return;
+  limpar();
+
+  const video = h('video', { class: 'cam-video', autoplay: true, playsinline: true });
+  video.muted = true;
+  const contador = h('span', { class: 'cam-contador' }, `${total} foto(s)`);
+  const status = h('p', { class: 'cam-msg' }, 'Abrindo a câmera…');
+  const disparo = h('button', { class: 'cam-disparo', disabled: true, 'aria-label': 'Tirar foto' }, '📷');
+  const painelErro = h('div', { class: 'cam-erro', hidden: true });
+  let ocupado = false;
+
+  // revisão (foto congelada + descrição)
+  const img = h('img', { class: 'foto-grande', alt: 'Foto tirada' });
+  const area = h('textarea', { placeholder: 'Descreva o que constatou (pode deixar em branco)', maxlength: '2000' });
+  const titulo = h('h1', {}, '');
+  const revisao = h('div', { class: 'cam-revisao', hidden: true });
+  let urlRev = null, p = null, timer;
+  const fecharRevisao = () => {
+    revisao.hidden = true; if (urlRev) { URL.revokeObjectURL(urlRev); urlRev = null; }
+    img.removeAttribute('src'); area.value = ''; p = null; pendente = null;
+  };
+  const gravar = async () => { clearTimeout(timer); if (p) await salvarPendente(p); };
+  area.addEventListener('input', () => { if (!p) return; p.sujo = true; clearTimeout(timer); const q = p; timer = setTimeout(() => salvarPendente(q).catch(() => {}), 500); });
+  area.addEventListener('blur', () => { if (p) salvarPendente(p).catch(() => {}); });
+  revisao.append(
+    h('div', { class: 'cam-revisao-corpo' }, titulo, img, h('label', {}, 'Descrição'), area,
+      h('div', { class: 'dica' }, 'Grava sozinho. Pode deixar em branco: a foto já está salva.')),
+    h('div', { class: 'cam-revisao-barra' },
+      h('button', { onclick: () => seguro(async () => { await gravar(); fecharRevisao(); }) }, '✔ Salvar e tirar próxima foto'),
+      h('div', { class: 'linha' },
+        h('button', { class: 'sec', onclick: () => seguro(async () => { await gravar(); ir(`#/v/${id}`); }) }, 'Salvar e terminar'),
+        h('button', { class: 'perigo', onclick: () => seguro(async () => {
+          if (!confirm('Apagar esta foto?')) return;
+          clearTimeout(timer); const apagar = p && p.id; p = null; pendente = null;
+          if (apagar) { await db.apagarFoto(apagar); total--; contador.textContent = `${total} foto(s)`; }
+          fecharRevisao();
+        }) }, 'Apagar foto'))));
+
+  const ligar = async () => {
+    if (cam || vez !== rotaAtual) return;
+    painelErro.hidden = true; status.hidden = false; status.textContent = 'Abrindo a câmera…'; disparo.disabled = true;
+    try {
+      const r = await abrirTraseira(navigator.mediaDevices, ladoDoVideo(ajustes.ladoMaximoPx));
+      if (vez !== rotaAtual || cam) { pararCamera(r.stream); return; }   // saiu da tela enquanto abria
+      cam = { stream: r.stream, video };
+      video.srcObject = r.stream;
+      await video.play().catch(() => {});
+      status.hidden = true; disparo.disabled = false;
+    } catch (e) {
+      if (vez !== rotaAtual) return;
+      console.error(e);
+      status.hidden = true;
+      painelErro.hidden = false;
+      painelErro.replaceChildren(
+        h('p', {}, mensagemCamera(e)),
+        h('button', { onclick: ligar }, 'Tentar de novo'),
+        h('button', { class: 'sec', onclick: () => { abrirCamera(id); } }, 'Usar a câmera do Android'));
+    }
+  };
+  reabrirCam = ligar;
+
+  disparo.addEventListener('click', () => seguro(async () => {
+    if (ocupado || !cam || !video.videoWidth) return;
+    ocupado = true; disparo.disabled = true;
+    try {
+      const antes = classificarEspaco(await db.espacoLivre());
+      const r = await prepararDeVideo(video, ajustes);
+      const foto = await db.adicionarFoto(id, { blob: r.blob, miniatura: r.miniatura });
+      total++; contador.textContent = `${total} foto(s)`;
+      if (navigator.vibrate) navigator.vibrate(30);
+      urlRev = URL.createObjectURL(r.blob); img.src = urlRev; titulo.textContent = `Foto ${total}`;
+      p = { id: foto.id, ler: () => area.value.trim(), sujo: false, emCurso: null }; pendente = p;
+      revisao.hidden = false;
+      if (antes === 'baixo' || antes === 'critico') avisar('Pouco espaço guardado para o app. Exporte e apague vistorias já exportadas.', 'aviso', 9000);
+    } finally { ocupado = false; disparo.disabled = !cam; }
+  }));
+
+  tela.append(h('div', { class: 'cam' },
+    video, status, painelErro,
+    h('div', { class: 'cam-topo' },
+      h('button', { class: 'sec mini', onclick: () => seguro(async () => { await gravar(); ir(`#/v/${id}`); }) }, '← Terminar'),
+      contador),
+    h('div', { class: 'cam-base' }, disparo),
+    revisao));
+  ligar();
+}
+
+// ---------- câmera do Android (reserva) ----------
 let vistoriaDaCamera = null;
 function abrirCamera(vistoriaId) {
   vistoriaDaCamera = vistoriaId;
@@ -309,6 +429,7 @@ camera.addEventListener('change', () => seguro(async () => {
 // ---------- rotas ----------
 async function rotear() {
   const vez = ++rotaAtual;
+  desligarCamera(); reabrirCam = null;            // câmera só fica ligada na tela da câmera
   const [, rota, id] = location.hash.split('/');
   await seguro(async () => {
     // grava a descrição antes de sair da foto; se falhar, avisa mas NÃO impede a navegação
@@ -318,6 +439,7 @@ async function rotear() {
     if (rota === 'nova') return telaNova();
     if (rota === 'v') return telaVistoria(id);
     if (rota === 'f') return telaFoto(id);
+    if (rota === 'camera') return telaCamera(id);
     if (rota === 'exportar') return telaExportar(id);
     if (rota === 'ajustes') return telaAjustes();
     return telaLista();
