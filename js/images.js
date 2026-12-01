@@ -2,6 +2,8 @@
 // Ponto crítico: uma foto de câmera moderna (48–200 MP) vira centenas de MB se for decodificada
 // inteira. Por isso lemos o tamanho no cabeçalho do JPEG e pedimos ao navegador para já
 // decodificar REDUZIDA. As funções de leitura/cálculo são puras e testáveis.
+import { textoCarimbo, desenharCarimbo } from './carimbo.js';
+import { inserirExif } from './exif.js';
 
 export function calcularTamanho(largura, altura, ladoMaximo) {
   if (!(largura > 0) || !(altura > 0)) throw new Error('Tamanho de imagem inválido.');
@@ -102,37 +104,53 @@ function paraBlob(canvas, qualidade) {
   return new Promise((ok, erro) => canvas.toBlob((b) => (b ? ok(b) : erro(new Error('Falha ao gerar JPEG'))), 'image/jpeg', qualidade));
 }
 
-async function desenhar(img, lado, qualidade) {
+async function desenhar(img, lado, qualidade, carimbo = null) {
   const larg = img.videoWidth || img.width, alt = img.videoHeight || img.height;   // vídeo ou imagem
   const t = calcularTamanho(larg, alt, lado);
   const c = document.createElement('canvas');
   c.width = t.largura; c.height = t.altura;
   try {
-    c.getContext('2d').drawImage(img, 0, 0, t.largura, t.altura);
+    const ctx = c.getContext('2d');
+    ctx.drawImage(img, 0, 0, t.largura, t.altura);
+    if (carimbo) desenharCarimbo(ctx, t.largura, t.altura, carimbo);
     return await paraBlob(c, qualidade);
   } finally { c.width = 0; c.height = 0; }                       // devolve a memória do canvas na hora
 }
 
-/** Retorna { blob, miniatura, aviso? }. Se não conseguir reduzir, guarda a original (uma vez só) e avisa. */
-export async function prepararFoto(arquivo, ajustes) {
+/** Devolve a data aos dados internos do JPEG. Se faltar memória para isso, fica o JPEG sem ela. */
+async function comData(blob, quando) {
+  try {
+    const bytes = new Uint8Array(await blob.arrayBuffer());
+    const novo = inserirExif(bytes, quando);
+    return novo === bytes ? blob : new Blob([novo], { type: 'image/jpeg' });
+  } catch { return blob; }
+}
+
+/** Foto principal (com carimbo, se ligado, e EXIF) e miniatura (sem carimbo). */
+async function gerar(img, ajustes, quando) {
+  const carimbada = ajustes.carimbo !== false;
+  const principal = await desenhar(img, ajustes.ladoMaximoPx, ajustes.qualidadeJpeg / 100, carimbada ? textoCarimbo(quando) : null);
+  const blob = await comData(principal, quando);
+  let miniatura = null;
+  try { miniatura = await desenhar(img, 240, 0.7); } catch { /* sem prévia, mas a foto está salva */ }
+  return { blob, miniatura, carimbada };
+}
+
+/** Retorna { blob, miniatura, carimbada, aviso? }. Se não conseguir reduzir, guarda a original (uma vez só) e avisa. */
+export async function prepararFoto(arquivo, ajustes, quando = Date.now()) {
   let img;
   try {
     img = (await abrirImagemReduzida(arquivo, ajustes.ladoMaximoPx)) || (await abrirImagemCompleta(arquivo));
-    const blob = await desenhar(img, ajustes.ladoMaximoPx, ajustes.qualidadeJpeg / 100);
-    let miniatura = null;
-    try { miniatura = await desenhar(img, 240, 0.7); } catch { /* sem prévia, mas a foto está salva */ }
-    return { blob, miniatura };
+    return await gerar(img, ajustes, quando);
   } catch {
-    return { blob: arquivo, miniatura: null, aviso: 'Não consegui reduzir a foto; guardei a original (ocupa mais espaço).' };
+    const semCarimbo = ajustes.carimbo !== false ? ', sem carimbo' : '';
+    return { blob: arquivo, miniatura: null, carimbada: false, aviso: `Não consegui reduzir a foto; guardei a original (ocupa mais espaço${semCarimbo}).` };
   } finally {
     if (img && img.close) img.close();
   }
 }
 
 /** Foto tirada de um quadro do vídeo da câmera dentro do app. Mesmo retorno de prepararFoto. */
-export async function prepararDeVideo(video, ajustes) {
-  const blob = await desenhar(video, ajustes.ladoMaximoPx, ajustes.qualidadeJpeg / 100);
-  let miniatura = null;
-  try { miniatura = await desenhar(video, 240, 0.7); } catch { /* sem prévia, mas a foto está salva */ }
-  return { blob, miniatura };
+export async function prepararDeVideo(video, ajustes, quando = Date.now()) {
+  return gerar(video, ajustes, quando);
 }

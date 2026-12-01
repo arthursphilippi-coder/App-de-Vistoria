@@ -1,14 +1,16 @@
 // Faz o app abrir sem internet. Estratégia: mostra o que está guardado e, quando há internet,
 // atualiza em segundo plano. Resultado: depois de publicar uma versão nova, ela aparece na
 // SEGUNDA abertura do app (sem precisar mexer neste arquivo).
-const VERSAO = 'vistoria-v3';
+const VERSAO = 'vistoria-v4';
 const ARQUIVOS = [
   './', './index.html', './style.css', './manifest.webmanifest',
-  './js/app.js', './js/config.js', './js/storage.js', './js/images.js', './js/exporter.js', './js/zip.js', './js/mensagens.js', './js/camera.js',
+  './js/app.js', './js/config.js', './js/storage.js', './js/images.js', './js/exporter.js', './js/zip.js', './js/mensagens.js', './js/camera.js', './js/datas.js', './js/carimbo.js', './js/exif.js', './js/cadastro.js',
   './icons/icon-192.png', './icons/icon-512.png', './icons/icon-maskable-512.png',
 ];
 self.addEventListener('install', (e) => {
-  e.waitUntil(caches.open(VERSAO).then((c) => c.addAll(ARQUIVOS)).then(() => self.skipWaiting()));
+  // 'reload': baixa do servidor, sem reaproveitar cópias antigas guardadas pelo navegador
+  const novos = ARQUIVOS.map((a) => new Request(a, { cache: 'reload' }));
+  e.waitUntil(caches.open(VERSAO).then((c) => c.addAll(novos)).then(() => self.skipWaiting()));
 });
 self.addEventListener('activate', (e) => {
   e.waitUntil(caches.keys().then((ks) => Promise.all(ks.filter((k) => k !== VERSAO).map((k) => caches.delete(k)))).then(() => self.clients.claim()));

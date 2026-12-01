@@ -1,8 +1,9 @@
 import * as db from './storage.js';
-import { PADROES, LIMITES, normalizarAjustes } from './config.js';
+import { PADROES, LIMITES, TIPOS_DOCUMENTO, VERSAO_APP, normalizarAjustes } from './config.js';
+import { dadosDoFormulario } from './cadastro.js';
 import { prepararFoto, prepararDeVideo } from './images.js';
 import { abrirTraseira, pararCamera, ladoDoVideo } from './camera.js';
-import { montarPlano, formatarDataHora, estaExportada } from './exporter.js';
+import { montarPlano, montarJson, formatarDataHora, estaExportada } from './exporter.js';
 import { criarZip } from './zip.js';
 import { mensagemDeErro, mensagemCamera, classificarEspaco, formatarMB } from './mensagens.js';
 
@@ -71,23 +72,79 @@ async function telaLista() {
   }
 }
 
+// Campos do cadastro, todos opcionais. "v" preenche os valores quando é edição.
+function formularioCadastro(v = {}) {
+  const texto = (valor, dica) => h('input', { type: 'text', value: valor || '', placeholder: dica, autocomplete: 'off' });
+  const campos = {
+    nome: texto(v.nome, 'Ex.: Edifício Aurora – Bloco A'),
+    endereco: texto(v.endereco, 'Rua, número, cidade'),
+    cliente: texto(v.cliente, ''),
+    area: texto(v.areaM2 ? String(v.areaM2).replace('.', ',') : '', 'Ex.: 85,5'),
+    tipoDocumento: h('select', {}, h('option', { value: '' }, '(não informado)'),
+      TIPOS_DOCUMENTO.map(([valor, rotulo]) => h('option', { value: valor }, rotulo))),
+    responsavel: texto(v.responsavel, ''),
+  };
+  campos.area.setAttribute('inputmode', 'decimal');
+  campos.tipoDocumento.value = v.tipoDocumento || '';
+  const rotulos = { nome: 'Nome da vistoria', endereco: 'Endereço / local', cliente: 'Cliente', area: 'Área (m²)', tipoDocumento: 'Tipo de documento', responsavel: 'Responsável' };
+  return {
+    elementos: Object.entries(campos).flatMap(([chave, el]) => [h('label', {}, rotulos[chave]), el]),
+    campos,
+    ler: () => Object.fromEntries(Object.entries(campos).map(([chave, el]) => [chave, el.value])),
+  };
+}
+
+/** Lê o formulário; se algo estiver errado, avisa, leva ao campo e devolve null. */
+function dadosValidos(form, ms) {
+  const r = dadosDoFormulario(form.ler(), ms);
+  if (r.avisos.length) { avisar(r.avisos.join(' '), 'aviso'); form.campos.area.focus(); return null; }
+  return r.dados;
+}
+
 function telaNova() {
   limpar();
-  const nome = h('input', { type: 'text', placeholder: 'Ex.: Edifício Aurora – Bloco A', autocomplete: 'off' });
-  const end = h('input', { type: 'text', placeholder: 'Rua, número, cidade', autocomplete: 'off' });
+  const form = formularioCadastro();
+  let criando = false;
+  const criar = (dados) => seguro(async () => {
+    if (criando) return;
+    criando = true;
+    try {
+      const v = await db.criarVistoria(dados);
+      location.replace(`#/v/${v.id}`);
+    } finally { criando = false; }
+  });
   tela.append(
-    h('h1', {}, 'Nova vistoria'),
-    h('label', {}, 'Nome da vistoria'), nome,
-    h('label', {}, 'Endereço / local (opcional)'), end,
+    h('div', { class: 'topo' }, h('button', { class: 'sec mini', onclick: () => history.back() }, '←'), h('h1', {}, 'Nova vistoria')),
+    h('p', { class: 'dica' }, 'Tudo é opcional. Sem nome, o app usa a data e a hora.'),
+    ...form.elementos,
+    h('div', { class: 'linha' },
+      h('button', { class: 'sec', onclick: () => {
+        if (Object.values(form.ler()).some((x) => x.trim()) && !confirm('Pular o cadastro e descartar o que foi digitado?')) return;
+        criar(dadosDoFormulario({}, Date.now()).dados);
+      } }, 'Pular'),
+      h('button', { onclick: () => { const dados = dadosValidos(form, Date.now()); if (dados) criar(dados); } }, 'Criar')),
+  );
+}
+
+async function telaDados(id) {
+  const vez = rotaAtual;
+  const v = await db.obterVistoria(id);
+  if (vez !== rotaAtual) return;
+  if (!v) { avisar('Vistoria não encontrada.', 'erro'); return ir('#/'); }
+  limpar();
+  const form = formularioCadastro(v);
+  tela.append(
+    h('div', { class: 'topo' }, h('button', { class: 'sec mini', onclick: () => history.back() }, '←'), h('h1', {}, 'Dados da vistoria')),
+    ...form.elementos,
     h('div', { class: 'linha' },
       h('button', { class: 'sec', onclick: () => history.back() }, 'Cancelar'),
       h('button', { onclick: () => seguro(async () => {
-        if (!nome.value.trim()) { avisar('Digite um nome para a vistoria.', 'aviso'); nome.focus(); return; }
-        const v = await db.criarVistoria({ nome: nome.value, endereco: end.value });
-        location.replace(`#/v/${v.id}`);
-      }) }, 'Criar')),
+        const dados = dadosValidos(form, v.criadaEm);
+        if (!dados) return;
+        await db.atualizarVistoria(id, { ...dados, endereco: dados.endereco || '', alteradaEm: Date.now() });
+        history.back();   // volta para a vistoria sem repetir a tela no histórico
+      }) }, 'Salvar dados')),
   );
-  nome.focus();
 }
 
 async function telaVistoria(id) {
@@ -100,7 +157,8 @@ async function telaVistoria(id) {
   limpar();
   tela.append(
     h('div', { class: 'topo' }, h('button', { class: 'sec mini', onclick: () => ir('#/') }, '←'), h('h1', {}, v.nome || '(sem nome)')),
-    h('div', { class: 'dica' }, v.endereco || ''),
+    h('div', { class: 'dica' }, [v.cliente, v.endereco].filter(Boolean).join(' · ')),
+    h('button', { class: 'sec mini', onclick: () => ir(`#/dados/${id}`) }, '✎ Dados'),
     h('div', { class: 'linha' },
       h('button', { onclick: () => tirarFoto(id) }, '📷 Tirar foto'),
     ),
@@ -193,11 +251,17 @@ async function telaExportar(id) {
   if (ajustes.incluirTxt) textos.push(new File([plano.txt], 'descricoes.txt', { type: 'text/plain' }));
   if (ajustes.incluirCsv) textos.push(new File([plano.csv], 'descricoes.csv', { type: 'text/csv' }));
 
+  // Dados da vistoria para o programa de laudos: sempre vai no ZIP.
+  const dados = new File([montarJson(v, fotos, plano, Date.now(), VERSAO_APP)], 'vistoria.json', { type: 'application/json' });
+
   // O Chrome só compartilha alguns tipos (imagem, texto, PDF…). ZIP NÃO está na lista.
   // Testamos do mais completo para o mais simples e usamos o primeiro que o Android aceitar.
   const podeCompartilhar = (arqs) => { try { return !!(navigator.canShare && arqs.length && navigator.canShare({ files: arqs })); } catch { return false; } };
   const candidatos = [[...soltos, ...textos], [...soltos, ...textos.slice(0, 1)], soltos];
-  const conjunto = candidatos.find(podeCompartilhar) || null;
+  const semDados = candidatos.find(podeCompartilhar) || null;
+  const comDados = [...soltos, ...textos, dados];
+  let conjunto = podeCompartilhar(comDados) ? comDados : semDados;
+  const AVISO_SEM_DADOS = 'O Compartilhar vai sem o vistoria.json (o Android não aceita). O pacote completo é o "Baixar ZIP".';
 
   limpar();
   const status = h('p', { class: 'dica' }, '');
@@ -206,7 +270,7 @@ async function telaExportar(id) {
     h('div', { class: 'cartao' },
       h('strong', {}, v.nome), h('div', {}, `${fotos.length} foto(s): ${plano.itens[0].arquivo} até ${plano.itens.at(-1).arquivo}`),
       h('div', { class: 'dica' }, `ZIP: ${plano.nomeZip}`),
-      h('div', { class: 'dica' }, 'Conteúdo: fotos numeradas' + (ajustes.incluirTxt ? ' + descricoes.txt' : '') + (ajustes.incluirCsv ? ' + descricoes.csv' : '') + '.')),
+      h('div', { class: 'dica' }, 'Conteúdo do ZIP: fotos numeradas' + (ajustes.incluirTxt ? ' + descricoes.txt' : '') + (ajustes.incluirCsv ? ' + descricoes.csv' : '') + ' + vistoria.json.')),
   );
   for (const a of plano.avisos) tela.append(h('p', { class: 'selo' }, '⚠ ' + a));
 
@@ -220,7 +284,7 @@ async function telaExportar(id) {
       const enc = new TextEncoder();
       const entradas = [];
       for (const f of soltos) entradas.push({ nome: f.name, dados: new Uint8Array(await f.arrayBuffer()), data: new Date(f.lastModified) });
-      for (const t of textos) entradas.push({ nome: t.name, dados: enc.encode(await t.text()) });
+      for (const t of [...textos, dados]) entradas.push({ nome: t.name, dados: enc.encode(await t.text()) });
       return new File([criarZip(entradas)], plano.nomeZip, { type: 'application/zip' });
     } finally { status.textContent = ''; }
   };
@@ -233,17 +297,25 @@ async function telaExportar(id) {
     }) }, '⬇ Baixar ZIP')),
   );
   if (conjunto) {
-    tela.append(
-      h('div', { class: 'linha' }, h('button', { class: 'sec', onclick: () => seguro(async () => {
-        // share é a PRIMEIRA coisa feita no toque (tudo já está pronto)
-        try { await navigator.share({ files: conjunto, title: v.nome }); }
-        catch (e) {
-          if (e.name === 'AbortError') { avisar('Compartilhamento cancelado. A vistoria continua como NÃO exportada.', 'aviso', 7000); return; }
-          throw e;   // a mensagem amigável sai em seguro()
+    const aviso = h('p', { class: 'selo', hidden: conjunto === comDados }, AVISO_SEM_DADOS);
+    const botao = h('button', { class: 'sec', onclick: () => seguro(async () => {
+      // share é a PRIMEIRA coisa feita no toque (tudo já está pronto)
+      const enviado = conjunto;
+      try { await navigator.share({ files: enviado, title: v.nome }); }
+      catch (e) {
+        if (e.name === 'AbortError') { avisar('Compartilhamento cancelado. A vistoria continua como NÃO exportada.', 'aviso', 7000); return; }
+        if (enviado === comDados && semDados) {   // alguns Android só recusam o JSON na hora do envio
+          conjunto = semDados; aviso.hidden = false; botao.textContent = `↗ Compartilhar ${conjunto.length} arquivos`;
+          avisar('O Android recusou o envio com o vistoria.json. Toque de novo para enviar sem ele.', 'aviso', 9000); return;
         }
-        await marcarExportada('Compartilhado.');   // só marca se o compartilhamento foi concluído
-      }) }, `↗ Compartilhar ${conjunto.length} arquivos`)),
-      h('p', { class: 'dica' }, 'Envia as fotos numeradas e os textos soltos (sem ZIP). Prefira Drive ou e-mail: o WhatsApp comprime as fotos e pode trocar a ordem.'),
+        throw e;   // a mensagem amigável sai em seguro()
+      }
+      await marcarExportada(enviado === comDados ? 'Compartilhado.' : 'Compartilhado sem o vistoria.json: baixe também o ZIP antes de apagar a vistoria.');   // só marca se o compartilhamento foi concluído
+    }) }, `↗ Compartilhar ${conjunto.length} arquivos`);
+    tela.append(
+      h('div', { class: 'linha' }, botao),
+      aviso,
+      h('p', { class: 'dica' }, 'Envia os arquivos soltos (sem ZIP). Prefira Drive ou e-mail: o WhatsApp comprime as fotos e pode trocar a ordem.'),
     );
   } else {
     tela.append(h('p', { class: 'dica' }, 'Este celular não oferece "Compartilhar" para estes arquivos. Use "Baixar ZIP" e depois abra o app Arquivos → Downloads → toque no ZIP → Compartilhar.'));
@@ -269,6 +341,7 @@ function telaAjustes() {
   selCamera.value = ajustes.camera;
   const txt = h('input', { type: 'checkbox' }); txt.checked = ajustes.incluirTxt;
   const csv = h('input', { type: 'checkbox' }); csv.checked = ajustes.incluirCsv;
+  const carimbo = h('input', { type: 'checkbox' }); carimbo.checked = ajustes.carimbo;
   tela.append(
     h('div', { class: 'topo' }, h('button', { class: 'sec mini', onclick: () => history.back() }, '←'), h('h1', {}, 'Ajustes')),
     h('p', { class: 'dica' }, 'Estes valores são sugestões iniciais (marcados em amarelo). Mude se quiser.'),
@@ -277,12 +350,14 @@ function telaAjustes() {
     mk('digitosNumeracao', 'Dígitos na numeração', '3 gera 001, 002, 003…'),
     h('div', { class: 'premissa' }, h('label', {}, 'Câmera'), selCamera,
       h('div', { class: 'dica' }, 'Valor sugerido: câmera dentro do app. Ela abre sempre a lente traseira e fica aberta entre as fotos. A câmera do Android tem mais qualidade, mas pode abrir na frontal.')),
+    h('label', {}, carimbo, ' Carimbar data e hora na foto'),
+    h('div', { class: 'dica' }, 'Fica gravado na foto, no canto inferior direito. Usa o relógio do celular.'),
     h('label', {}, txt, ' Incluir arquivo de texto (descricoes.txt)'),
     h('label', {}, csv, ' Incluir planilha (descricoes.csv)'),
     h('div', { class: 'linha' },
       h('button', { class: 'sec', onclick: () => seguro(async () => { await db.salvarAjustes({}); ajustes = { ...PADROES }; avisar('Valores sugeridos restaurados.'); telaAjustes(); }) }, 'Restaurar sugeridos'),
       h('button', { onclick: () => seguro(async () => {
-        const entrada = { incluirTxt: txt.checked, incluirCsv: csv.checked, camera: selCamera.value };
+        const entrada = { incluirTxt: txt.checked, incluirCsv: csv.checked, carimbo: carimbo.checked, camera: selCamera.value };
         for (const k of Object.keys(campos)) entrada[k] = campos[k].value;
         const r = normalizarAjustes(entrada);
         await db.salvarAjustes(r.ajustes); ajustes = r.ajustes;
@@ -291,7 +366,7 @@ function telaAjustes() {
     h('h2', {}, 'Armazenamento'),
     armazenamento,
     h('h2', {}, 'Sobre'),
-    h('p', { class: 'dica' }, 'Versão 0.2.2. Os dados ficam só neste celular. Exporte sempre ao terminar cada vistoria: limpar os dados do Chrome apaga tudo.'),
+    h('p', { class: 'dica' }, `Versão ${VERSAO_APP}. Os dados ficam só neste celular. Exporte sempre ao terminar cada vistoria: limpar os dados do Chrome apaga tudo.`),
   );
 }
 
@@ -382,9 +457,10 @@ async function telaCamera(id) {
     if (ocupado || !cam || !video.videoWidth) return;
     ocupado = true; disparo.disabled = true;
     try {
+      const agora = Date.now();   // a mesma hora vai para o carimbo, o EXIF e os textos
       const antes = classificarEspaco(await db.espacoLivre());
-      const r = await prepararDeVideo(video, ajustes);
-      const foto = await db.adicionarFoto(id, { blob: r.blob, miniatura: r.miniatura });
+      const r = await prepararDeVideo(video, ajustes, agora);
+      const foto = await db.adicionarFoto(id, { blob: r.blob, miniatura: r.miniatura, criadaEm: agora, carimbada: r.carimbada });
       total++; contador.textContent = `${total} foto(s)`;
       if (navigator.vibrate) navigator.vibrate(30);
       urlRev = URL.createObjectURL(r.blob); img.src = urlRev; titulo.textContent = `Foto ${total}`;
@@ -415,10 +491,11 @@ camera.addEventListener('change', () => seguro(async () => {
   const arq = camera.files && camera.files[0];
   if (!arq || !vistoriaDaCamera) return;
   const idVistoria = vistoriaDaCamera;
+  const agora = Date.now();   // hora em que a foto entrou no app
   const antes = classificarEspaco(await db.espacoLivre());   // só para AVISAR; nunca impede de tirar foto
   avisar('Salvando foto…', '', 15000);
-  const p = await prepararFoto(arq, ajustes);
-  const foto = await db.adicionarFoto(idVistoria, { blob: p.blob, miniatura: p.miniatura });
+  const p = await prepararFoto(arq, ajustes, agora);
+  const foto = await db.adicionarFoto(idVistoria, { blob: p.blob, miniatura: p.miniatura, criadaEm: agora, carimbada: p.carimbada });
   camera.value = '';
   if (p.aviso) avisar(p.aviso, 'aviso', 8000);
   else if (antes === 'baixo' || antes === 'critico') avisar('Pouco espaço guardado para o app. Exporte e apague vistorias já exportadas.', 'aviso', 9000);
@@ -438,6 +515,7 @@ async function rotear() {
     if (!rota) return telaLista();
     if (rota === 'nova') return telaNova();
     if (rota === 'v') return telaVistoria(id);
+    if (rota === 'dados') return telaDados(id);
     if (rota === 'f') return telaFoto(id);
     if (rota === 'camera') return telaCamera(id);
     if (rota === 'exportar') return telaExportar(id);

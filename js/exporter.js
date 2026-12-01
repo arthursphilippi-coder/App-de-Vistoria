@@ -1,4 +1,7 @@
 // Monta o plano de exportação (nomes, textos, avisos). SEM acesso a tela/banco — fácil de testar.
+import { isoLocal } from './datas.js';
+import { nomeAutomatico } from './cadastro.js';
+import { TIPOS_DOCUMENTO } from './config.js';
 
 export function numero(n, digitos) {
   return String(n).padStart(digitos, '0');
@@ -112,4 +115,41 @@ export function montarPlano(vistoria, fotos, ajustes, agora = Date.now()) {
     csv,
     avisos,
   };
+}
+
+/**
+ * vistoria.json (formato 1.0, ver contratos/vistoria.schema.json). Número e nome do arquivo
+ * vêm do "plano", para bater com as fotos do ZIP. Campo sem dado fica null.
+ */
+export function montarJson(vistoria, fotos, plano, agora, versaoApp) {
+  const limpo = (x) => String(x ?? '').trim() || null;
+  const dados = {
+    versao_formato: '1.0',
+    gerado_em: isoLocal(agora),
+    app: { nome: 'vistoria-app', versao: versaoApp },
+    vistoria: {
+      id: String(vistoria.id),
+      nome: limpo(vistoria.nome) || nomeAutomatico(vistoria.criadaEm),
+      criada_em: isoLocal(vistoria.criadaEm),
+      cliente: limpo(vistoria.cliente),
+      endereco: limpo(vistoria.endereco),
+      area_m2: vistoria.areaM2 > 0 ? Number(vistoria.areaM2) : null,
+      tipo_documento: TIPOS_DOCUMENTO.some(([valor]) => valor === vistoria.tipoDocumento) ? vistoria.tipoDocumento : null,
+      responsavel: limpo(vistoria.responsavel),
+    },
+    fotos: plano.itens.map((it) => {
+      const f = fotos[it.indiceOriginal];
+      return {
+        numero: it.numero,
+        arquivo: it.arquivo,
+        capturada_em: isoLocal(f.criadaEm),
+        carimbo_aplicado: f.carimbada === true,
+        gps: null,
+        local: null,
+        descricao: it.descricao,
+        audio: null,
+      };
+    }),
+  };
+  return JSON.stringify(dados, null, 2);
 }

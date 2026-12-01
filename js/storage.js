@@ -100,10 +100,10 @@ export async function obterVistoria(id) {
   return (await pedido(db.transaction('vistorias').objectStore('vistorias').get(id))) || null;
 }
 
-export async function criarVistoria({ nome, endereco }) {
+export async function criarVistoria({ nome, endereco, cliente = null, areaM2 = null, tipoDocumento = null, responsavel = null }) {
   const db = await abrir();
   const agora = Date.now();
-  const v = { id: novoId(), nome: (nome || '').trim(), endereco: (endereco || '').trim(), criadaEm: agora, alteradaEm: agora, proximaOrdem: 1, ultimaExportacao: null };
+  const v = { id: novoId(), nome: (nome || '').trim(), endereco: (endereco || '').trim(), cliente, areaM2, tipoDocumento, responsavel, criadaEm: agora, alteradaEm: agora, proximaOrdem: 1, ultimaExportacao: null };
   const tx = db.transaction('vistorias', 'readwrite');
   tx.objectStore('vistorias').add(v);
   await fimTransacao(tx);
@@ -130,13 +130,13 @@ export async function apagarVistoria(id) {
 }
 
 /** Salva a foto NA HORA (mesmo sem descrição), já na próxima posição da sequência. */
-export async function adicionarFoto(vistoriaId, { blob, miniatura = null, descricao = '' }) {
+export async function adicionarFoto(vistoriaId, { blob, miniatura = null, descricao = '', criadaEm = Date.now(), carimbada = false }) {
   const db = await abrir();
   const tx = db.transaction(['vistorias', 'fotos', 'blobs'], 'readwrite');
   const v = await pedido(tx.objectStore('vistorias').get(vistoriaId));
   if (!v) { tx.abort(); throw new Error('Vistoria não encontrada.'); }
   const id = novoId();
-  const foto = { id, vistoriaId, ordem: v.proximaOrdem, criadaEm: Date.now(), descricao, miniatura, tipo: (blob && blob.type) || 'image/jpeg' };
+  const foto = { id, vistoriaId, ordem: v.proximaOrdem, criadaEm, carimbada, descricao, miniatura, tipo: (blob && blob.type) || 'image/jpeg' };
   tx.objectStore('vistorias').put({ ...v, proximaOrdem: v.proximaOrdem + 1, alteradaEm: Date.now() });
   tx.objectStore('fotos').add(foto);
   tx.objectStore('blobs').add({ id, blob });

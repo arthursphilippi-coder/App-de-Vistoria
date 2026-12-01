@@ -1,5 +1,7 @@
 // PREMISSAS EDITÁVEIS (tela "Ajustes" do app).
 // Todos os valores abaixo são SUGESTÕES iniciais, não regras de norma.
+export const VERSAO_APP = '0.3.0';
+
 export const PADROES = {
   ladoMaximoPx: 1920,      // sugestão: fotos reduzidas para no máx. 1920 px (economiza espaço)
   qualidadeJpeg: 85,       // sugestão: qualidade 85% (boa para laudo, arquivo leve)
@@ -7,9 +9,22 @@ export const PADROES = {
   incluirTxt: true,        // arquivo descricoes.txt
   incluirCsv: true,        // planilha descricoes.csv (abre no Excel)
   camera: 'app',           // 'app' = câmera dentro do app (sempre traseira); 'android' = câmera do Android
+  carimbo: true,           // data e hora no canto inferior direito da foto (permanente)
 };
 
 export const OPCOES_CAMERA = ['app', 'android'];
+
+// Mesmos valores do contrato (contratos/vistoria.schema.json).
+export const TIPOS_DOCUMENTO = [
+  ['vistoria_obra', 'Vistoria de obra'],
+  ['vistoria_recebimento', 'Recebimento de imóvel'],
+  ['vistoria_avaliacao', 'Vistoria de avaliação'],
+  ['vistoria_cautelar_vizinhanca', 'Cautelar de vizinhança'],
+  ['vistoria_locacao', 'Vistoria de locação'],
+  ['inspecao_predial', 'Inspeção predial'],
+  ['laudo_tecnico', 'Laudo técnico'],
+  ['outro', 'Outro'],
+];
 
 export const LIMITES = {
   ladoMaximoPx: [640, 4000],
@@ -31,7 +46,7 @@ export function normalizarAjustes(entrada = {}) {
       saida[chave] = Math.round(n);
     }
   }
-  for (const chave of ['incluirTxt', 'incluirCsv']) {
+  for (const chave of ['incluirTxt', 'incluirCsv', 'carimbo']) {
     if (typeof entrada[chave] === 'boolean') saida[chave] = entrada[chave];
   }
   if (entrada.camera !== undefined) {

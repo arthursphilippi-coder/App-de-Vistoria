@@ -13,7 +13,7 @@ button.mini { width:auto; min-height:44px; padding:8px 14px; }
 button:disabled { opacity:.5; }
 .linha { display:flex; gap:10px; margin:10px 0; }
 .linha > * { flex:1; }
-input[type=text], input[type=number], textarea { width:100%; font:inherit; padding:12px; border:2px solid var(--borda); border-radius:10px; background:#fff; }
+input[type=text], input[type=number], select, textarea { width:100%; font:inherit; padding:12px; border:2px solid var(--borda); border-radius:10px; background:#fff; }
 textarea { min-height:130px; resize:vertical; }
 label { display:block; font-weight:600; margin:12px 0 4px; }
 .dica { color:var(--cinza); font-size:.9rem; margin:2px 0 0; }
